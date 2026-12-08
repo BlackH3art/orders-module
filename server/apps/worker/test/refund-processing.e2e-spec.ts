@@ -4,7 +4,13 @@ import { Test } from '@nestjs/testing';
 import type { Job, Queue } from 'bullmq';
 import { randomUUID } from 'node:crypto';
 
-import { PaymentsModule, PaymentsService, RefundsService } from '@app/payments';
+import { OrdersService } from '@app/orders';
+import {
+  PaymentsModule,
+  PaymentsService,
+  RefundProviderService,
+  RefundsService,
+} from '@app/payments';
 import { JobName, QueueName, type OrderJobData } from '@app/queue';
 
 import { RefundProcessingProcessor } from '../src/modules/refund-processing/refund-processing.processor';
@@ -17,11 +23,15 @@ describe('Refund processing (e2e)', () => {
   let fx: Awaited<ReturnType<typeof createWorkerFixtures>>;
   let processor: RefundProcessingProcessor;
   let refundsQueue: Queue;
+  const provider = { refund: jest.fn<Promise<void>, [unknown]>() };
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [WorkerModule, PaymentsModule],
-    }).compile();
+    })
+      .overrideProvider(RefundProviderService)
+      .useValue(provider)
+      .compile();
 
     app = await moduleRef.init();
     fx = await createWorkerFixtures(app);
@@ -34,8 +44,18 @@ describe('Refund processing (e2e)', () => {
     await app.close();
   });
 
-  const run = (name: JobName, orderId?: string) =>
-    processor.process({ name, data: { orderId } } as Job<OrderJobData>);
+  beforeEach(() => {
+    provider.refund.mockReset();
+    provider.refund.mockResolvedValue(undefined);
+  });
+
+  const run = (name: JobName, orderId?: string, attemptsMade = 0) =>
+    processor.process({
+      name,
+      data: { orderId },
+      attemptsMade,
+      opts: { attempts: 5 },
+    } as Job<OrderJobData>);
 
   /** A paid order with a requested refund; its queued job is removed so the test drives processing. */
   const refundRequested = async (): Promise<string> => {
@@ -108,5 +128,67 @@ describe('Refund processing (e2e)', () => {
 
     expect(await run(JobName.SweepPendingRefunds)).toBeGreaterThanOrEqual(1);
     expect((await stateOf(orderId)).paymentStatus).toBe('refunded');
+  });
+
+  it('a provider failure is retried; the order stays refund_pending until it succeeds', async () => {
+    const orderId = await refundRequested();
+
+    provider.refund.mockRejectedValueOnce(new Error('503 service unavailable'));
+
+    await expect(run(JobName.ProcessRefund, orderId)).rejects.toThrow('503');
+    expect(await stateOf(orderId)).toMatchObject({
+      paymentStatus: 'refund_pending',
+      refund: { status: 'pending', processedAt: null },
+    });
+
+    expect(await run(JobName.ProcessRefund, orderId, 1)).toBe(1);
+    expect((await stateOf(orderId)).paymentStatus).toBe('refunded');
+  });
+
+  it('after the last attempt the refund is failed and the order stays refund_pending', async () => {
+    const orderId = await refundRequested();
+
+    provider.refund.mockRejectedValue(new Error('503 service unavailable'));
+
+    await expect(run(JobName.ProcessRefund, orderId, 4)).rejects.toThrow('503');
+    expect(await stateOf(orderId)).toMatchObject({
+      status: 'confirmed',
+      paymentStatus: 'refund_pending',
+      refund: {
+        status: 'failed',
+        failureReason: expect.stringContaining('503') as string,
+        processedAt: expect.any(Date) as Date,
+      },
+    });
+
+    const order = await app.get(OrdersService).getById(orderId);
+
+    expect(order.refund?.status).toBe('failed');
+    expect(await run(JobName.ProcessRefund, orderId)).toBe(0);
+  });
+
+  it('the sweep keeps going when one refund fails', async () => {
+    const failing = await refundRequested();
+    const healthy = await refundRequested();
+
+    await fx.prisma.refund.updateMany({
+      where: { orderId: { in: [failing, healthy] } },
+      data: { requestedAt: new Date(Date.now() - 5 * 60_000) },
+    });
+
+    const failingRefund = await fx.prisma.refund.findUniqueOrThrow({
+      where: { orderId: failing },
+    });
+
+    provider.refund.mockImplementation((refund) =>
+      (refund as { id: string }).id === failingRefund.id
+        ? Promise.reject(new Error('503 service unavailable'))
+        : Promise.resolve(),
+    );
+
+    await run(JobName.SweepPendingRefunds);
+
+    expect((await stateOf(failing)).refund?.status).toBe('pending');
+    expect((await stateOf(healthy)).paymentStatus).toBe('refunded');
   });
 });

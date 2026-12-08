@@ -17,6 +17,7 @@ export const envSchema = z.object({
   REDIS_URL: z.url({ protocol: /^rediss?$/ }),
   PAYMENT_EXPIRY_MINUTES: z.coerce.number().int().min(1).default(10),
   EMAIL_FAILURE_RATE: z.coerce.number().min(0).max(1).default(0),
+  REFUND_FAILURE_RATE: z.coerce.number().min(0).max(1).default(0),
 });
 
 export type EnvironmentVariables = z.infer<typeof envSchema>;

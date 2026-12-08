@@ -10,6 +10,8 @@ import { QueueService } from '@app/queue';
 
 import type { RefundResult } from './refunds.types';
 
+import { RefundProviderService } from '../refund-provider/refund-provider.service';
+
 @Injectable()
 export class RefundsService {
   private readonly logger = new Logger(RefundsService.name);
@@ -18,6 +20,7 @@ export class RefundsService {
     private readonly prisma: PrismaService,
     private readonly orders: OrdersService,
     private readonly queue: QueueService,
+    private readonly provider: RefundProviderService,
   ) {}
 
   /**
@@ -67,19 +70,43 @@ export class RefundsService {
   }
 
   /**
-   * Simulated provider confirmation: pending → succeeded on the refund and
-   * refund_pending → refunded on the order, in one transaction. Guarded, so a duplicate
-   * job or a sweep running at the same time changes nothing.
+   * Refunds the order through the (simulated) provider, then marks the refund succeeded and
+   * the order refunded in one transaction. Guarded, so a duplicate job or a concurrent sweep
+   * changes nothing. A provider failure is rethrown so the job is retried; after the last
+   * attempt the refund is marked failed and the order stays refund_pending (needs support).
    *
    * @returns the refunded order, or null when there was no pending refund
+   * @throws the provider error, so the queue retries the job
    */
   async process(
     orderId: string,
+    { finalAttempt }: { finalAttempt: boolean },
     now = new Date(),
   ): Promise<OrderReference | null> {
+    const refund = await this.prisma.refund.findUnique({ where: { orderId } });
+
+    if (!refund || refund.status !== 'pending') return null;
+
+    try {
+      await this.provider.refund(refund);
+    } catch (error) {
+      if (finalAttempt) {
+        await this.prisma.refund.updateMany({
+          where: { id: refund.id, status: 'pending' },
+          data: {
+            status: 'failed',
+            failureReason: String(error),
+            processedAt: now,
+          },
+        });
+      }
+
+      throw error;
+    }
+
     return this.prisma.$transaction(async (tx) => {
       const { count } = await tx.refund.updateMany({
-        where: { orderId, status: 'pending' },
+        where: { id: refund.id, status: 'pending' },
         data: { status: 'succeeded', processedAt: now },
       });
 

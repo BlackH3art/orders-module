@@ -1,4 +1,9 @@
-import { InjectQueue, Processor, WorkerHost } from '@nestjs/bullmq';
+import {
+  InjectQueue,
+  OnWorkerEvent,
+  Processor,
+  WorkerHost,
+} from '@nestjs/bullmq';
 import { Logger, type OnApplicationBootstrap } from '@nestjs/common';
 import type { Job, Queue } from 'bullmq';
 
@@ -14,7 +19,9 @@ import {
 
 /**
  * Completes requested refunds (simulated provider):
- * - `process-refund`: enqueued by the API with a short delay that stands in for the provider
+ * - `process-refund`: enqueued by the API with a short delay. Provider failures are retried
+ *   with exponential backoff; after the last attempt the refund is marked failed and the job
+ *   stays in the failed set (dead-letter)
  * - `sweep-pending-refunds`: repeatable safety net for refunds whose job was missed
  */
 @Processor(QueueName.Refunds)
@@ -44,11 +51,38 @@ export class RefundProcessingProcessor
   async process(job: Job<OrderJobData>): Promise<number> {
     if (job.name === JobName.SweepPendingRefunds) return this.sweep();
 
-    return (await this.complete(job.data.orderId)) ? 1 : 0;
+    const attempt = job.attemptsMade + 1;
+    const maxAttempts = job.opts.attempts ?? 1;
+
+    try {
+      const completed = await this.complete(job.data.orderId, {
+        finalAttempt: attempt >= maxAttempts,
+      });
+
+      return completed ? 1 : 0;
+    } catch (error) {
+      this.logger.warn(
+        `Refund for order ${job.data.orderId} failed (attempt ${attempt}/${maxAttempts}): ${String(error)}`,
+      );
+
+      throw error;
+    }
   }
 
-  private async complete(orderId: string): Promise<boolean> {
-    const refunded = await this.refunds.process(orderId);
+  @OnWorkerEvent('failed')
+  onFailed(job: Job<OrderJobData>): void {
+    if (job.attemptsMade >= (job.opts.attempts ?? 1)) {
+      this.logger.error(
+        `Refund for order ${job.data.orderId} gave up after ${job.attemptsMade} attempts; marked failed, kept in the failed set`,
+      );
+    }
+  }
+
+  private async complete(
+    orderId: string,
+    options: { finalAttempt: boolean },
+  ): Promise<boolean> {
+    const refunded = await this.refunds.process(orderId, options);
 
     if (refunded) {
       this.logger.log(`Refund for order ORD-${refunded.number} completed`);
@@ -65,7 +99,13 @@ export class RefundProcessingProcessor
     let completed = 0;
 
     for (const id of ids) {
-      if (await this.complete(id)) completed++;
+      try {
+        if (await this.complete(id, { finalAttempt: false })) completed++;
+      } catch (error) {
+        this.logger.warn(
+          `Sweep could not complete refund for order ${id}, will retry: ${String(error)}`,
+        );
+      }
     }
 
     if (completed > 0) {

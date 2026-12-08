@@ -11,6 +11,7 @@ describe('validateEnv', () => {
       ...base,
       PORT: '3001',
       EMAIL_FAILURE_RATE: '0.3',
+      REFUND_FAILURE_RATE: '0.2',
     });
 
     expect(env).toMatchObject({
@@ -19,6 +20,7 @@ describe('validateEnv', () => {
       PORT: 3001,
       PAYMENT_EXPIRY_MINUTES: 10,
       EMAIL_FAILURE_RATE: 0.3,
+      REFUND_FAILURE_RATE: 0.2,
     });
   });
 
@@ -36,6 +38,11 @@ describe('validateEnv', () => {
       'EMAIL_FAILURE_RATE above 1',
       { EMAIL_FAILURE_RATE: '2' },
       'EMAIL_FAILURE_RATE',
+    ],
+    [
+      'negative REFUND_FAILURE_RATE',
+      { REFUND_FAILURE_RATE: '-0.1' },
+      'REFUND_FAILURE_RATE',
     ],
   ])('rejects %s', (_case, override, field) => {
     expect(() => validateEnv({ ...base, ...override })).toThrow(field);
