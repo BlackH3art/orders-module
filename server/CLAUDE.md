@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project state
 This is the `server` half of the Orders module. Business context, requirements, working assumptions and the status model are in `../CLAUDE.md`; read that first. The client is in `../client`.
 
-NestJS 11 in **monorepo mode**. Everything is still a skeleton: the apps boot and the libs are wired in, but there's no domain code yet. Environments (dev/stage/prod) and the root `docker-compose.yml` are described in `../CLAUDE.md`. Config is loaded and validated by `libs/config` (`@app/config`, imported by every app). No ORM or queue library is installed yet. Builds use webpack (Nest monorepo default) into `dist/apps/<app>/main.js`. Generate new libs with `nest g library <name>`. It prompts for a prefix (`@app`); non-interactively, run the schematic directly: `node node_modules/@angular-devkit/schematics-cli/bin/schematics.js @nestjs/schematics:library --name=<name> --prefix=@app --no-dry-run`. Add the new alias to each `apps/*/test/jest-e2e.json` `moduleNameMapper`.
+NestJS 11 in **monorepo mode**. The apps boot, the libs are wired in and the data model exists (Prisma, see below), but there's no domain code yet. Environments (dev/stage/prod) and the root `docker-compose.yml` are described in `../CLAUDE.md`. Config is loaded and validated by `libs/config` (`@app/config`); every app imports `AppConfigModule` and `DatabaseModule`. No queue library is installed yet. Builds use webpack (Nest monorepo default) into `dist/apps/<app>/main.js`. Generate new libs with `nest g library <name>`. It prompts for a prefix (`@app`); non-interactively, run the schematic directly: `node node_modules/@angular-devkit/schematics-cli/bin/schematics.js @nestjs/schematics:library --name=<name> --prefix=@app --no-dry-run`. Add the new alias to each `apps/*/test/jest-e2e.json` `moduleNameMapper`.
 
 ## Architecture decision
 **A modular monolith: domain modules in `libs/`, deployed as three processes by workload. Not per-domain microservices.**
@@ -17,7 +17,7 @@ NestJS 11 in **monorepo mode**. Everything is still a skeleton: the apps boot an
 
 | Lib (`@app/<name>`) | Owns |
 |---|---|
-| `libs/database` | DB client and module, schema, migrations, seed (customers, products) |
+| `libs/database` | Prisma schema, migrations, `PrismaService` (global `DatabaseModule`), generated client and zod schemas, seed (customers, products: not yet written) |
 | `libs/orders` | Orders domain: customer lookup, pricing, VAT, coupon eligibility, stock reservation, order/payment status transitions, expiry |
 | `libs/payments` | Simulated payment provider adapter (success/failure, refunds), payment attempts, idempotency keys |
 
@@ -31,7 +31,15 @@ Add later as needed: `libs/queue` (queue names, typed job payloads, BullMQ confi
 - **PostgreSQL**: system of record. Use transactions and row locks or conditional updates for stock and status changes.
 - **Redis + BullMQ** (`@nestjs/bullmq`): durable queues, delayed jobs, retries with exponential backoff, failed-job retention (works as a DLQ).
 - **Mail**: a simulated sender with a configurable failure rate (env var) to show retries, optionally capturing messages in Mailpit or a `sent_emails` table so they can be inspected.
-- ORM is not decided yet (Prisma or TypeORM). Record the choice here once made.
+
+## Database (Prisma 7)
+- **Schema**: `libs/database/prisma/schema.prisma`; migrations live in `libs/database/prisma/migrations`. CLI config is in `prisma.config.ts` (server root), which loads `.env.<APP_ENV>` the same way the apps do.
+- **Models**: `Customer`, `DiscountCoupon` and `Product` mirror the documented seed structures (`priceList` is flattened into `priceGbpMinor`/`priceEurMinor`). `Order` and `OrderLine` hold snapshots plus integer totals and the `vatRateBps` basis points. Also `PaymentAttempt`, `Refund` (one per order: full refunds only), `OutboxEvent` (transactional outbox) and `Notification` (email delivery state, unique per order and type). Status enums use the shared vocabulary from `../CLAUDE.md`. DB tables, columns and enum types are snake_case via `@map`/`@@map`.
+- **Client**: generator `prisma-client` (not the legacy `prisma-client-js`) with `moduleFormat = "cjs"`, output to `libs/database/src/generated/prisma`. It uses the `@prisma/adapter-pg` driver adapter. `PrismaService` extends the client and runs `SELECT 1` on init, so an unreachable DB stops the app at startup.
+- **Zod**: `prisma-zod-generator` (config `libs/database/prisma/zod-generator.config.json`) emits **only** pure model and enum schemas into `libs/database/src/generated/zod`. Field rules come from `/// @zod.…` comments in the schema (for example `/// @zod.nonnegative()` on money, `/// @zod.email()`). Don't use `zod-prisma-types`: it imports `@prisma/client/runtime/library`, which Prisma 7 removed.
+- **Import everything from `@app/database`**: the client, model types, Prisma enums, the `Prisma` namespace and the `*Schema` zod schemas. Generated code is gitignored, unlinted and rebuilt by `npm run db:generate` (also part of `build` and `dev`).
+- **Migrations in Docker**: compose's one-off `migrate` service runs `prisma migrate deploy` from the Dockerfile's `build` stage, which keeps the Prisma CLI. The apps start only after it exits successfully.
+- **Destructive commands**: Prisma refuses `migrate reset` (and other data-destroying commands) from AI agents unless the user explicitly consents. Always ask first, naming the exact command and the target DB, and never run them against prod.
 
 ## How the key requirements are met
 - **10-minute expiry**: on order creation, enqueue a delayed `payment-expiry` job (`delay = expiresAt - now`, `jobId = orderId` for dedupe). The worker runs a guarded update (`WHERE payment_status = 'pending' AND expires_at <= now()`), releases reserved stock and bumps `abandonedOrdersCount`. A **reconciliation cron** in the worker (every minute, `@nestjs/schedule` or a BullMQ repeatable job) expires any overdue pending orders the queue missed, for example after Redis data loss. The API also refuses payment when `expires_at <= now()` regardless of job timing.
@@ -53,12 +61,13 @@ Add later as needed: `libs/queue` (queue names, typed job payloads, BullMQ confi
 - `npm run start:api` / `start:worker` / `start:notifications`: one app in watch mode. The API listens on `PORT` (default 3000) under the global prefix `/api`.
 - `npm run infra:test:up` / `infra:test:down`: test Postgres 17 + Redis 7.4 (delegates to the root scripts). Redis runs with AOF and `maxmemory-policy noeviction`, as BullMQ requires.
 - `Dockerfile`: one image containing all three apps; compose picks the app with `command: node dist/apps/<app>/main`.
-- `npm run build`: builds all three apps. `npm run start:prod:<app>` runs a build.
+- `npm run db:generate` (client + zod), `db:migrate` (`migrate dev`: create and apply a migration on the test DB), `db:deploy` (apply pending migrations), `db:reset`, `db:studio`.
+- `npm run build`: runs `prisma generate`, then builds all three apps. `npm run start:prod:<app>` runs a build.
 - `npm run lint` (ESLint 9 + Prettier, `--fix`, over `apps` and `libs`), `npm run format`
-- `npm test` (Jest unit tests, `*.spec.ts` under `apps/`), `npm run test:e2e` (each app's `test/jest-e2e.json`), `npm run test:cov`
+- `npm test` (Jest unit tests, `*.spec.ts` under `apps/` and `libs/`), `npm run test:e2e` (each app's `test/jest-e2e.json`; tests that boot an app need the test infra running), `npm run test:cov`. The scripts run Jest with `node --experimental-vm-modules`, because Prisma 7 loads its query compiler with a dynamic `import()`; call Jest through the scripts, not bare `npx jest`.
 
 ## Conventions
-- TypeScript 5.7, `module: nodenext`, decorators enabled. `strictNullChecks` is on but `noImplicitAny` is off. Still write explicit types for domain code.
+- TypeScript **6.0** (same as the client), `module: nodenext`, decorators enabled. TS 6 needs explicit `types: ["node", "jest"]` and `rootDir` in `tsconfig.json`. `baseUrl` is deprecated in TS 6 but Nest's webpack path resolution still needs it, hence `ignoreDeprecations: "6.0"`. `strictNullChecks` is on but `noImplicitAny` is off. Still write explicit types for domain code.
 - Prettier: single quotes, trailing commas. ESLint uses `recommendedTypeChecked`, and floating promises are flagged, so `await` or explicitly `void` them.
 - Domain logic (pricing, eligibility, transitions) goes in plain, framework-free functions and classes in `libs/orders`, so it can be unit-tested without Nest. Controllers and processors stay thin.
 - Money is always integer minor units with an explicit currency. Never use floats for amounts.
