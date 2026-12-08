@@ -1,4 +1,4 @@
-import { removeFormatPatterns } from './openapi.utils';
+import { findDanglingSchemaRefs, removeFormatPatterns } from './openapi.utils';
 
 describe('removeFormatPatterns', () => {
   it('drops patterns that duplicate a format, keeps other patterns', () => {
@@ -17,5 +17,19 @@ describe('removeFormatPatterns', () => {
         tags: [{ format: 'uuid' }],
       },
     });
+  });
+});
+
+describe('findDanglingSchemaRefs', () => {
+  it('lists refs to schemas missing from components', () => {
+    expect(
+      findDanglingSchemaRefs({
+        components: { schemas: { Product: {} } },
+        paths: {
+          '/a': { items: { $ref: '#/components/schemas/Product' } },
+          '/b': { items: { $ref: '#/components/schemas/ProductResponseDto' } },
+        },
+      } as never),
+    ).toEqual(['ProductResponseDto']);
   });
 });
