@@ -4,13 +4,17 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  Param,
   Post,
   Query,
   Res,
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { OrdersService } from '@app/orders';
-import type { IdempotencyKeyHeader } from '../common/common.dto.schema';
+import {
+  UuidParamSchema,
+  type IdempotencyKeyHeader,
+} from '../common/common.dto.schema';
 import { IdempotencyKey } from '../common/idempotency-key.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import {
@@ -39,6 +43,18 @@ export class OrdersController {
     @Query(new ZodValidationPipe(ListOrdersQuerySchema)) query: ListOrdersQuery,
   ): Promise<OrderListResponse> {
     return toOrderListResponse(await this.orders.list(query), query);
+  }
+
+  /**
+   * GET /api/orders/:id — full order details: lines, totals, statuses, allowed actions,
+   * payment/email/refund state and activity. Clients poll it while the order is pending,
+   * so a background expiry shows up without any customer action.
+   */
+  @Get(':id')
+  async get(
+    @Param('id', new ZodValidationPipe(UuidParamSchema)) id: string,
+  ): Promise<OrderResponse> {
+    return toOrderResponse(await this.orders.getById(id), new Date());
   }
 
   /**

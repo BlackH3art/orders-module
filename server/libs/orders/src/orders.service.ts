@@ -145,6 +145,18 @@ export class OrdersService {
     }
   }
 
+  /** @throws DomainError ORDER_NOT_FOUND */
+  async getById(id: string): Promise<OrderDetails> {
+    const order = await this.prisma.order.findUnique({
+      where: { id },
+      include: orderDetailsInclude,
+    });
+    if (!order) {
+      throw new DomainError(ErrorCode.OrderNotFound, 'Order not found', { id });
+    }
+    return order;
+  }
+
   /** A customer's orders, newest first. An unknown email simply has no orders. */
   async list(filter: ListOrdersFilter): Promise<OrderPage> {
     const where: Prisma.OrderWhereInput = {
