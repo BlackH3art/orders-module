@@ -11,8 +11,8 @@ x-server: &server
   env_file: ./server/.env.${APP_ENV}
   restart: unless-stopped
   depends_on:
-    postgres:
-      condition: service_healthy
+    migrate:
+      condition: service_completed_successfully
     redis:
       condition: service_healthy
 
@@ -45,6 +45,20 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  # One-off: applies pending Prisma migrations, then exits; the apps start only after it succeeds.
+  # Uses the Dockerfile's build stage, which still has the Prisma CLI (dev dependency).
+  migrate:
+    build:
+      context: ./server
+      target: build
+    image: orders-server-migrate:${APP_ENV}
+    env_file: ./server/.env.${APP_ENV}
+    command: ['npx', 'prisma', 'migrate', 'deploy']
+    restart: 'no'
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   api:
     <<: *server

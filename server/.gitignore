@@ -5,3 +5,4 @@ coverage
 .env
 .env.prod
 .env.*.local
+libs/database/src/generated

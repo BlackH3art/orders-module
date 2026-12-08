@@ -1,0 +1,308 @@
+// Orders module data model. Shared vocabulary (statuses, rules) lives in ../../../../CLAUDE.md.
+// Conventions: money is integer minor units (never floats) + an explicit currency;
+// DB names are snake_case via @map/@@map; enum values match the shared status vocabulary.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "cjs"
+  importFileExtension = ""
+}
+
+generator zod {
+  provider = "prisma-zod-generator"
+  output   = "../src/generated/zod"
+  config   = "./zod-generator.config.json"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─── Shared enums ────────────────────────────────────────────────────────────
+
+enum Country {
+  GB
+  IE
+  @@map("country")
+}
+
+enum Currency {
+  GBP
+  EUR
+  @@map("currency")
+}
+
+enum ProductCategory {
+  furniture
+  electronics
+  @@map("product_category")
+}
+
+// ─── Existing data (seeded; owned by customer/product management) ────────────
+
+model Customer {
+  /// Seed-provided identifier.
+  id                   String           @id
+  name                 String
+  /// Stored trimmed + lowercased; lookups normalise the input the same way.
+  /// @zod.email()
+  email                String           @unique
+  deliveryCountry      Country          @map("delivery_country")
+  orderCurrency        Currency         @map("order_currency")
+  /// @zod.nonnegative()
+  completedOrdersCount Int              @default(0) @map("completed_orders_count")
+  /// @zod.nonnegative()
+  abandonedOrdersCount Int              @default(0) @map("abandoned_orders_count")
+  discountCoupons      DiscountCoupon[]
+  orders               Order[]
+
+  @@map("customers")
+}
+
+model DiscountCoupon {
+  id                 String           @id @default(uuid(7)) @db.Uuid
+  customerId         String           @map("customer_id")
+  code               String
+  expired            Boolean          @default(false)
+  /// Whole percent (assumption: the seed uses integer percentages).
+  /// @zod.min(1).max(100)
+  discountPercentage Int              @map("discount_percentage")
+  /// null = applies to every line; otherwise only to lines of this category.
+  category           ProductCategory?
+  customer           Customer         @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@unique([customerId, code])
+  @@map("discount_coupons")
+}
+
+model Product {
+  /// Seed-provided identifier.
+  id                         String           @id
+  name                       String
+  shortDescription           String           @map("short_description")
+  /// Can go negative when allowSellingWhenOutOfStock is true (backorder).
+  inStock                    Int              @map("in_stock")
+  allowSellingWhenOutOfStock Boolean          @default(false) @map("allow_selling_when_out_of_stock")
+  category                   ProductCategory?
+  /// Flattened priceList.gbpMinor: net price (excl. VAT) in pence; null = not sold in GBP.
+  /// @zod.nonnegative()
+  priceGbpMinor              Int?             @map("price_gbp_minor")
+  /// Flattened priceList.eurMinor: net price (excl. VAT) in cents; null = not sold in EUR.
+  /// @zod.nonnegative()
+  priceEurMinor              Int?             @map("price_eur_minor")
+  orderLines                 OrderLine[]
+
+  @@map("products")
+}
+
+// ─── Orders ──────────────────────────────────────────────────────────────────
+
+enum OrderStatus {
+  awaiting_payment
+  confirmed
+  cancelled
+  refunded
+  @@map("order_status")
+}
+
+enum PaymentStatus {
+  pending
+  paid
+  expired
+  refund_pending
+  refunded
+  @@map("payment_status")
+}
+
+/// Totals are sums of the line totals. Everything needed to show or re-email the order is
+/// snapshotted at creation, so later product/customer/coupon changes don't alter it.
+model Order {
+  id                       String           @id @default(uuid(7)) @db.Uuid
+  customerId               String           @map("customer_id")
+  /// Snapshot: confirmation emails go to the address used for the order.
+  customerEmail            String           @map("customer_email")
+  deliveryCountry          Country          @map("delivery_country")
+  currency                 Currency
+  /// Standard VAT rate of deliveryCountry in basis points (GB 2000 = 20%, IE 2300 = 23%).
+  /// @zod.nonnegative()
+  vatRateBps               Int              @map("vat_rate_bps")
+  couponCode               String?          @map("coupon_code")
+  /// @zod.min(1).max(100)
+  couponDiscountPercentage Int?             @map("coupon_discount_percentage")
+  couponCategory           ProductCategory? @map("coupon_category")
+  /// Sum of line net amounts before discount.
+  /// @zod.nonnegative()
+  subtotalMinor            Int              @map("subtotal_minor")
+  /// @zod.nonnegative()
+  discountMinor            Int              @map("discount_minor")
+  /// @zod.nonnegative()
+  vatMinor                 Int              @map("vat_minor")
+  /// Amount payable: subtotal - discount + VAT.
+  /// @zod.nonnegative()
+  totalMinor               Int              @map("total_minor")
+  status                   OrderStatus      @default(awaiting_payment)
+  paymentStatus            PaymentStatus    @default(pending) @map("payment_status")
+  /// Client-supplied Idempotency-Key for POST /orders; a retry returns the same order.
+  idempotencyKey           String?          @unique @map("idempotency_key")
+  /// createdAt + PAYMENT_EXPIRY_MINUTES; payment is refused from this moment on.
+  expiresAt                DateTime         @map("expires_at")
+  paidAt                   DateTime?        @map("paid_at")
+  expiredAt                DateTime?        @map("expired_at")
+  refundedAt               DateTime?        @map("refunded_at")
+  createdAt                DateTime         @default(now()) @map("created_at")
+  updatedAt                DateTime         @updatedAt @map("updated_at")
+
+  customer        Customer         @relation(fields: [customerId], references: [id])
+  lines           OrderLine[]
+  paymentAttempts PaymentAttempt[]
+  refund          Refund?
+  notifications   Notification[]
+
+  /// Order list filtered by customer, newest first.
+  @@index([customerId, createdAt(sort: Desc)])
+  /// Expiry reconciliation sweep: pending orders past expiresAt.
+  @@index([paymentStatus, expiresAt])
+  @@map("orders")
+}
+
+/// One line per product per order (quantities are merged).
+model OrderLine {
+  id              String           @id @default(uuid(7)) @db.Uuid
+  orderId         String           @map("order_id") @db.Uuid
+  productId       String           @map("product_id")
+  /// Snapshots taken at order creation.
+  productName     String           @map("product_name")
+  productCategory ProductCategory? @map("product_category")
+  /// @zod.nonnegative()
+  unitPriceMinor  Int              @map("unit_price_minor")
+  /// @zod.min(1)
+  quantity        Int
+  /// unitPriceMinor * quantity
+  /// @zod.nonnegative()
+  subtotalMinor   Int              @map("subtotal_minor")
+  /// @zod.nonnegative()
+  discountMinor   Int              @map("discount_minor")
+  /// @zod.nonnegative()
+  vatMinor        Int              @map("vat_minor")
+  /// @zod.nonnegative()
+  totalMinor      Int              @map("total_minor")
+
+  order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id])
+
+  @@unique([orderId, productId])
+  @@map("order_lines")
+}
+
+// ─── Payments ────────────────────────────────────────────────────────────────
+
+enum PaymentAttemptOutcome {
+  succeeded
+  failed
+  @@map("payment_attempt_outcome")
+}
+
+/// Every simulated payment attempt is recorded; a failed one leaves the order payable.
+model PaymentAttempt {
+  id             String                @id @default(uuid(7)) @db.Uuid
+  orderId        String                @map("order_id") @db.Uuid
+  outcome        PaymentAttemptOutcome
+  /// @zod.nonnegative()
+  amountMinor    Int                   @map("amount_minor")
+  currency       Currency
+  failureReason  String?               @map("failure_reason")
+  /// Client-supplied Idempotency-Key; a retried request returns the recorded attempt.
+  idempotencyKey String                @unique @map("idempotency_key")
+  createdAt      DateTime              @default(now()) @map("created_at")
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, createdAt])
+  @@map("payment_attempts")
+}
+
+enum RefundStatus {
+  pending
+  succeeded
+  failed
+  @@map("refund_status")
+}
+
+/// Full refunds only, so at most one per order (orderId is unique).
+model Refund {
+  id            String       @id @default(uuid(7)) @db.Uuid
+  orderId       String       @unique @map("order_id") @db.Uuid
+  /// Always the order total.
+  /// @zod.nonnegative()
+  amountMinor   Int          @map("amount_minor")
+  currency      Currency
+  status        RefundStatus @default(pending)
+  failureReason String?      @map("failure_reason")
+  requestedAt   DateTime     @default(now()) @map("requested_at")
+  processedAt   DateTime?    @map("processed_at")
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@map("refunds")
+}
+
+// ─── Messaging ───────────────────────────────────────────────────────────────
+
+enum OutboxEventType {
+  order_paid
+  @@map("outbox_event_type")
+}
+
+/// Transactional outbox: written in the same transaction as the state change, then relayed
+/// to the queue by the worker, so an event is never lost between DB commit and enqueue.
+model OutboxEvent {
+  id          String          @id @default(uuid(7)) @db.Uuid
+  type        OutboxEventType
+  /// Id of the entity the event is about (the order).
+  aggregateId String          @map("aggregate_id") @db.Uuid
+  payload     Json
+  attempts    Int             @default(0)
+  lastError   String?         @map("last_error")
+  createdAt   DateTime        @default(now()) @map("created_at")
+  /// null = not yet relayed to the queue.
+  publishedAt DateTime?       @map("published_at")
+
+  @@index([publishedAt, createdAt])
+  @@map("outbox_events")
+}
+
+enum NotificationType {
+  order_confirmation
+  @@map("notification_type")
+}
+
+enum NotificationStatus {
+  pending
+  sent
+  failed
+  @@map("notification_status")
+}
+
+/// Delivery state of an email, tracked separately from the order so email failures never
+/// affect payment or order status. Unique per (order, type), which makes sending idempotent.
+model Notification {
+  id        String             @id @default(uuid(7)) @db.Uuid
+  orderId   String             @map("order_id") @db.Uuid
+  type      NotificationType
+  /// @zod.email()
+  recipient String
+  subject   String
+  body      String
+  status    NotificationStatus @default(pending)
+  attempts  Int                @default(0)
+  lastError String?            @map("last_error")
+  sentAt    DateTime?          @map("sent_at")
+  createdAt DateTime           @default(now()) @map("created_at")
+  updatedAt DateTime           @updatedAt @map("updated_at")
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@unique([orderId, type])
+  @@map("notifications")
+}
