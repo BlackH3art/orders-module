@@ -1,5 +1,10 @@
 import { Controller, Get } from '@nestjs/common';
-import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  ApiExtraModels,
+  ApiOkResponse,
+  ApiOperation,
+  ApiTags,
+} from '@nestjs/swagger';
 
 import { ProductsService } from '@app/orders';
 
@@ -19,7 +24,12 @@ export class ProductsController {
     operationId: 'listProducts',
     summary: 'The catalogue customers browse to build an order',
   })
-  @ApiOkResponse({ type: ProductResponseDto, isArray: true })
+  @ApiExtraModels(ProductResponseDto)
+  // Explicit $ref: cleanupOpenApiDoc renames the DTO to its `Product` id but misses
+  // the ref nested in an `isArray` response.
+  @ApiOkResponse({
+    schema: { type: 'array', items: { $ref: '#/components/schemas/Product' } },
+  })
   async list(): Promise<ProductResponse[]> {
     const products = await this.products.list();
 
