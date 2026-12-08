@@ -1,4 +1,9 @@
-import type { OrderStatus, PaymentStatus } from '@api/generated/models/index.ts';
+import type {
+  NotificationStatus,
+  OrderStatus,
+  PaymentStatus,
+  RefundStatus,
+} from '@api/generated/models/index.ts';
 
 import { BADGE_TONES } from './badge.constants.ts';
 
@@ -23,4 +28,17 @@ export const ORDER_STATUS_BADGES: Record<OrderStatus, StatusBadge> = {
   confirmed: { label: 'Confirmed', tone: BADGE_TONES.success },
   cancelled: { label: 'Cancelled', tone: BADGE_TONES.neutral },
   refunded: { label: 'Refunded', tone: BADGE_TONES.refund },
+};
+
+export const EMAIL_STATUS_BADGES: Record<NotificationStatus | 'queued', StatusBadge> = {
+  queued: { label: 'Queued', tone: BADGE_TONES.info },
+  pending: { label: 'Retrying', tone: BADGE_TONES.warning },
+  sent: { label: 'Sent', tone: BADGE_TONES.success },
+  failed: { label: 'Failed', tone: BADGE_TONES.danger },
+};
+
+export const REFUND_STATUS_BADGES: Record<RefundStatus, StatusBadge> = {
+  pending: { label: 'Processing', tone: BADGE_TONES.refund },
+  succeeded: { label: 'Refunded', tone: BADGE_TONES.refund },
+  failed: { label: 'Failed', tone: BADGE_TONES.danger },
 };
