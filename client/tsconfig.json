@@ -1,0 +1,30 @@
+{
+  "files": [],
+  "compilerOptions": {
+    "paths": {
+      "@api/*": ["./src/api/*"],
+      "@router/*": ["./src/router/*"],
+      "@layouts/*": ["./src/layouts/*"],
+      "@pages/*": ["./src/pages/*"],
+      "@hooks": ["./src/hooks"],
+      "@hooks/*": ["./src/hooks/*"],
+      "@lib": ["./src/lib"],
+      "@lib/*": ["./src/lib/*"],
+      "@stores/*": ["./src/stores/*"],
+      "@utils/*": ["./src/utils/*"],
+      "@shadcn": ["./src/components/ui"],
+      "@shadcn/*": ["./src/components/ui/*"],
+      "@configs/*": ["./src/configs/*"],
+      "@components": ["./src/components"],
+      "@components/*": ["./src/components/*"],
+      "@enums/*": ["./src/ts/enums/*"],
+      "@typings/*": ["./src/ts/types/*"],
+      "@interfaces/*": ["./src/ts/interfaces/*"],
+      "@/*": ["./src/*"],
+    }
+  },
+  "references": [
+    { "path": "./tsconfig.app.json" },
+    { "path": "./tsconfig.node.json" },
+  ]
+}

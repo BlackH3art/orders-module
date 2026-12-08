@@ -1,0 +1,72 @@
+# CLAUDE.md
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project state
+This is the `client` half of the Orders module. Business context, requirements, assumptions and the status model are in `../CLAUDE.md`; read that first. The backend is a NestJS app in `../server` (see `../server/CLAUDE.md`). The client is a Vite `react-ts` app with Tailwind v4 and shadcn/ui set up. `src/App.tsx` is still a placeholder, and there is no routing, state management, API layer or backend integration yet. No git repository has been initialized.
+
+## What the client must do
+The customer-facing UI for the Orders module. There is no auth; the customer identifies by email.
+- **Product catalog + cart**: browse products and add them with quantities. The cart lives in a zustand store (persisted to `localStorage`). Show stock state (out of stock but still sellable vs unavailable).
+- **Checkout**: email, optional coupon code, then a **server-computed quote** showing lines, discount, VAT and total, before placing the order. Show the server's errors clearly: unknown email, ineligible or expired coupon, insufficient stock, product not priced in the customer's currency.
+- **Orders list**: filtered by the entered email (see the assumption in `../CLAUDE.md`).
+- **Order details**: snapshot lines, discount, VAT, total, order status and payment status, payment attempts, a countdown to `expiresAt` while payment is pending, and the **actions available in the current status**: "Simulate successful payment" and "Simulate failed payment" while pending, "Request refund" when paid.
+
+## Client rules
+- **The server is the source of truth for money and status.** Never compute prices, VAT, discounts or totals client-side. Only display them. Format minor units with `Intl.NumberFormat` using the order's currency (`amountMinor / 100`).
+- Decide which actions to show from the status returned by the API. The server still enforces every transition. Handle `409`-style conflicts, such as paying an order that just expired, by refetching and showing the new state.
+- Expiry and refund completion happen in the background on the server, so **poll** order details while the order is in a non-terminal state (`pending`, `refund_pending`). The countdown is cosmetic; when it hits zero, refetch rather than assuming the order expired.
+- Send an `Idempotency-Key` header (`crypto.randomUUID()`) on order creation and payment requests, so double clicks and retries are safe.
+- Responsive and usable on mobile and desktop. Visual polish is not a priority.
+- Keep API DTO types in `src/ts/interfaces` or `src/ts/types`, and status values as `as const` objects in `src/ts/enums`, mirroring the server's contract.
+
+## Commands
+- `npm run dev` — Vite dev server with HMR
+- `npm run build` — type-check (`tsc -b`, project references) then production build to `dist/`
+- `npm run lint` — ESLint over the whole project
+- `npm run preview` — serve the built `dist/`
+- Type-check only: `npx tsc -b`
+
+No test runner is configured yet (no Vitest/Jest in `package.json`).
+
+## Folder structure in ./src
+- `/api` - for api clients instances declared with axios
+- `/assets` - for _.jpg_, _.png_, _.svg_, _.jpeg_ files
+- `/components` - for custom components containing logic
+- `/components/ui` - for installed components from @shadcn
+- `/configs` - for custom configurations also required by additional libraries
+- `/context` - for react context components
+- `/layouts` - for components displaying certain route general layout and rendering *Page* components
+- `/lib` - for using additional libraries in dedicated files
+- `/utils` - for custom functions with reusable logic
+- `/hooks` - for custom, reusable react hooks
+- `/pages` - for components displaying certain page general layout and rendering custom components
+- `/router` - for _@react-router_ declaration in **data-mode**
+- `/styles` - for _.css_ files
+- `/stores` - for _@zustand_ stores used by certain parts of the application
+- `/ts`:
+  - `/enums` - for enum-like `as const` objects and string-literal unions (real TS `enum` is forbidden by `erasableSyntaxOnly`), e.g. `export const OrderStatus = { Pending: 'pending', Shipped: 'shipped' } as const; export type OrderStatus = (typeof OrderStatus)[keyof typeof OrderStatus];`
+  - `/global` - for global `*.d.ts` typescript declarations
+  - `/interfaces` - for typescript `interface` declarations
+  - `/types` - for typescript `type` declarations
+
+## UI: shadcn/ui (dark theme only)
+- Initialized from preset `b27GcrRo` (style `base-rhea`, neutral, Inter font, lucide icons). Primitives are **Base UI** (`@base-ui/react`), not Radix: custom triggers use the `render` prop, not `asChild`.
+- Add components with `npx shadcn@latest add <name>`; they land in `src/components/ui` and are not hand-edited beyond deliberate restyles. Re-apply/update the preset with `npx shadcn@latest apply b27GcrRo` (`--only theme,font` to skip component reinstall).
+- `cn()` comes from the `cn` package (shadcn's clsx + tailwind-merge replacement), re-exported in `src/lib/utils.ts`; import it from `@/lib/utils`.
+- Import alias `@/*` → `src/*` (tsconfig `paths` + Vite `resolve.alias`).
+- The app is **dark-only**: `class="dark"` is set statically on `<html>` in `index.html`, and `color-scheme: dark` is set in `src/styles/index.css`. Don't add a theme toggle or `prefers-color-scheme` logic. The light `:root` tokens in `index.css` exist only so the shadcn CLI can keep updating them; edit colors in the `.dark` block.
+- Tailwind v4 with no config file: theme tokens live in `src/styles/index.css` (`@theme inline`). Use semantic tokens (`bg-background`, `text-muted-foreground`), not raw colors.
+- ESLint's `react-refresh/only-export-components` is disabled for `src/components/ui/**` because shadcn files export variants (e.g. `buttonVariants`).
+
+## Toolchain notes
+
+- **React 19 + React Compiler**: `vite.config.ts` runs `babel-plugin-react-compiler` via `@rolldown/plugin-babel` with `reactCompilerPreset()`. Components are auto-memoized, so manual `useMemo`/`useCallback`/`React.memo` is generally unnecessary. Code must follow the Rules of React for the compiler to optimize it; `eslint-plugin-react-hooks` (flat `recommended`) surfaces violations.
+- **Vite 8** (Rolldown-based), **TypeScript ~6.0**, **ESLint 10** flat config (`eslint.config.js`).
+- TypeScript uses project references: `tsconfig.app.json` covers `src/` (browser code), `tsconfig.node.json` covers Vite config.
+- Strict-ish compiler flags in `tsconfig.app.json` that affect how code must be written:
+  - `verbatimModuleSyntax` — type-only imports must use `import type`.
+  - `erasableSyntaxOnly` — no `enum`, `namespace`, or constructor parameter properties; use union types / `as const` objects instead.
+  - `noUnusedLocals` / `noUnusedParameters` — unused symbols fail the build.
+  - `allowImportingTsExtensions` — imports include the `.tsx`/`.ts` extension (e.g. `import App from './App.tsx'`).
+- `eslint-plugin-react-refresh` (vite config) warns when a module exports non-components alongside components, which breaks HMR — keep component files exporting only components.
+- Static assets in `public/` are served from root (e.g. `/icons.svg#id` sprite references); assets in `src/assets/` are imported as modules.
