@@ -2,7 +2,7 @@
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 ## Project state
-This is the `client` half of the Orders module. Business context, requirements, assumptions and the status model are in `../CLAUDE.md`; read that first. The backend is a NestJS app in `../server` (see `../server/CLAUDE.md`). The client is a Vite `react-ts` app with Tailwind v4, shadcn/ui, React Router (data mode) and TanStack Query set up. Pages are placeholders; the API layer (Orval-generated hooks) exists, but there is no cart store or screen yet.
+This is the `client` half of the Orders module. Business context, requirements, assumptions and the status model are in `../CLAUDE.md`; read that first. The backend is a NestJS app in `../server` (see `../server/CLAUDE.md`). The client is a Vite `react-ts` app with Tailwind v4, shadcn/ui, React Router (data mode) and TanStack Query set up. The Products page (`/products`; `/` redirects there) with the customer card and cart is implemented; Checkout, Orders and Order details are placeholders.
 
 ## What the client must do
 The customer-facing UI for the Orders module. There is no auth; the customer identifies by email.
@@ -15,6 +15,7 @@ The customer-facing UI for the Orders module. There is no auth; the customer ide
 - Visual reference: `../.doc/frontend-design-handoff/DESIGN.md` and its prototype. Follow its look, screens and flows, but this file, `../CLAUDE.md` and the server contract take precedence (folder structure, shadcn `b27GcrRo` preset with Base UI, semantic tokens, status model).
 - Server state goes through **TanStack Query**. Use it for polling non-terminal orders, too (`refetchInterval` per query). The single `queryClient` is in `src/lib/query-client.ts` (defaults in `src/configs/query-client.config.ts`: `staleTime` 30s, one query retry, no mutation retries); `src/main.tsx` provides it (`QueryClientProvider`) and shows the devtools in `dev` only.
 - Routing: **React Router in data mode**. `src/router/router.tsx` (`createBrowserRouter`, route objects with `Component`/`ErrorBoundary`), paths in `src/router/paths.ts` (`Paths`, build links with `generatePath`). `AppLayout` (`src/layouts`) renders the nav and `<Outlet />`; each route renders a page from `src/pages`. Import from `react-router` (there is no `react-router-dom`).
+- **Client state is zustand, persisted to localStorage** (`src/stores`): `cart.store.ts` holds only `{ productId, quantity }` lines, never prices; `customer.store.ts` holds only the identified email. Everything else (customer details, products, prices, totals) is server state from TanStack Query: `useCustomer()` (store email + `useLookupCustomer`), `useCartQuote()` (debounced `POST /orders/quote`, generated as a query because it has no side effects).
 - **The server is the source of truth for money and status.** Never compute prices, VAT, discounts or totals client-side. Only display them. Format minor units with `Intl.NumberFormat` using the order's currency (`amountMinor / 100`).
 - Decide which actions to show from the status returned by the API. The server still enforces every transition. Handle `409`-style conflicts, such as paying an order that just expired, by refetching and showing the new state.
 - Expiry and refund completion happen in the background on the server, so **poll** order details while the order is in a non-terminal state (`pending`, `refund_pending`). The countdown is cosmetic; when it hits zero, refetch rather than assuming the order expired.
@@ -40,7 +41,8 @@ No test runner is configured yet (no Vitest/Jest in `package.json`).
 - `/assets` - for _.jpg_, _.png_, _.svg_, _.jpeg_ files
 - `/components` - for custom components containing logic
 - `/components/ui` - for installed components from @shadcn
-- `/configs` - for custom configurations also required by additional libraries
+- `/configs` - for configurations of the app and of additional libraries only (`env.ts`, `orval.config.ts`, `query-client.config.ts`)
+- `/constants` - for constant values (`UPPER_SNAKE_CASE`), e.g. limits, localStorage keys, labels
 - `/context` - for react context components
 - `/layouts` - for components displaying certain route general layout and rendering *Page* components
 - `/lib` - for using additional libraries in dedicated files
