@@ -6,6 +6,33 @@ This is the `server` half of the Orders module. Business context, requirements, 
 
 NestJS 11 in **monorepo mode**. The apps boot, the libs are wired in and the data model exists (Prisma, see below), but there's no domain code yet. Environments (dev/stage/prod) and the root `docker-compose.yml` are described in `../CLAUDE.md`. Config is loaded and validated by `libs/config` (`@app/config`); every app imports `AppConfigModule` and `DatabaseModule`. No queue library is installed yet. Builds use webpack (Nest monorepo default) into `dist/apps/<app>/main.js`. Generate new libs with `nest g library <name>`. It prompts for a prefix (`@app`); non-interactively, run the schematic directly: `node node_modules/@angular-devkit/schematics-cli/bin/schematics.js @nestjs/schematics:library --name=<name> --prefix=@app --no-dry-run`. Add the new alias to each `apps/*/test/jest-e2e.json` `moduleNameMapper`.
 
+## Folder structure in ./src for `apps` and `libs`
+- `/configs` - for custom configurations also required by external libraries
+- `/constants` - for constant variables
+- `/data` - for seed data, mocks, etc.
+- `/enums` - for enum declarations
+- `/errors` - for custom errors
+- `/utils` - for custom functions with reusable logic
+- `/helpers` - for custom functions with reusable logic that require external libraries
+- `/pipes` - for pipes declarations
+- `/interceptors` - for interceptors declarations
+- `/filters` - for filters declarations
+- `/schemas` - for reusable schema shared between modules
+- `/modules` - for Nest.js modules declarations
+- `/settings` - for internal app settings
+- `/scripts` - for scripts
+- `/interfaces` - for TypeScript interfaces declarations
+- `/types` - for TypeScript types declarations
+
+## Example Module structure
+- `[NAME].service.ts` - genereted by `nest g s ./src/modules/[NAME]` 
+- `[NAME].service.spec.ts` - genereted by `nest g s ./src/modules/[NAME]` 
+- `[NAME].controller.ts` - genereted by `nest g co ./src/modules/[NAME]` 
+- `[NAME].controller.spec.ts` - genereted by `nest g co ./src/modules/[NAME]` 
+- `[NAME].module.ts` - genereted by `nest g mo ./src/modules/[NAME]` 
+- `[NAME].dto.schema.ts` - created for DTO declarations used by module
+- `[NAME].types.ts` - created for types declarations used by module
+
 ## Architecture decision
 **A modular monolith: domain modules in `libs/`, deployed as three processes by workload. Not per-domain microservices.**
 
