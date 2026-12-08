@@ -1,9 +1,5 @@
 {
-  "moduleFileExtensions": [
-    "js",
-    "json",
-    "ts"
-  ],
+  "moduleFileExtensions": ["js", "json", "ts"],
   "rootDir": ".",
   "testEnvironment": "node",
   "testRegex": ".e2e-spec.ts$",
@@ -11,8 +7,11 @@
     "^.+\\.(t|j)s$": "ts-jest"
   },
   "moduleNameMapper": {
+    "^@app/common(|/.*)$": "<rootDir>/../../../libs/common/src/$1",
+    "^@app/config(|/.*)$": "<rootDir>/../../../libs/config/src/$1",
     "^@app/database(|/.*)$": "<rootDir>/../../../libs/database/src/$1",
     "^@app/orders(|/.*)$": "<rootDir>/../../../libs/orders/src/$1",
-    "^@app/payments(|/.*)$": "<rootDir>/../../../libs/payments/src/$1"
+    "^@app/payments(|/.*)$": "<rootDir>/../../../libs/payments/src/$1",
+    "^@app/queue(|/.*)$": "<rootDir>/../../../libs/queue/src/$1"
   }
 }

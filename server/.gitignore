@@ -1,5 +1,8 @@
 node_modules
 dist
 coverage
-.env
 *.tsbuildinfo
+.env
+.env.prod
+.env.*.local
+libs/database/src/generated

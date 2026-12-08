@@ -1,0 +1,14 @@
+{
+  "$schema": "../../../node_modules/prisma-zod-generator/lib/config/schema.json",
+  "pureModels": true,
+  "pureModelsIncludeRelations": false,
+  "useMultipleFiles": true,
+  "emit": {
+    "enums": true,
+    "pureModels": true,
+    "objects": false,
+    "crud": false,
+    "results": false,
+    "variants": false
+  }
+}

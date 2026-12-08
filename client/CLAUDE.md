@@ -12,6 +12,8 @@ The customer-facing UI for the Orders module. There is no auth; the customer ide
 - **Order details**: snapshot lines, discount, VAT, total, order status and payment status, payment attempts, a countdown to `expiresAt` while payment is pending, and the **actions available in the current status**: "Simulate successful payment" and "Simulate failed payment" while pending, "Request refund" when paid.
 
 ## Client rules
+- Visual reference: `../.doc/frontend-design-handoff/DESIGN.md` and its prototype. Follow its look, screens and flows, but this file, `../CLAUDE.md` and the server contract take precedence (folder structure, shadcn `b27GcrRo` preset with Base UI, semantic tokens, status model).
+- Server state goes through **TanStack Query** (planned; not installed yet). Use it for polling non-terminal orders, too.
 - **The server is the source of truth for money and status.** Never compute prices, VAT, discounts or totals client-side. Only display them. Format minor units with `Intl.NumberFormat` using the order's currency (`amountMinor / 100`).
 - Decide which actions to show from the status returned by the API. The server still enforces every transition. Handle `409`-style conflicts, such as paying an order that just expired, by refetching and showing the new state.
 - Expiry and refund completion happen in the background on the server, so **poll** order details while the order is in a non-terminal state (`pending`, `refund_pending`). The countdown is cosmetic; when it hits zero, refetch rather than assuming the order expired.
@@ -20,8 +22,10 @@ The customer-facing UI for the Orders module. There is no auth; the customer ide
 - Keep API DTO types in `src/ts/interfaces` or `src/ts/types`, and status values as `as const` objects in `src/ts/enums`, mirroring the server's contract.
 
 ## Commands
-- `npm run dev` — Vite dev server with HMR
-- `npm run build` — type-check (`tsc -b`, project references) then production build to `dist/`
+- `npm run dev` — Vite dev server with HMR (`--mode dev`, `.env.dev`)
+- `npm run build` / `npm run build:prod` — type-check (`tsc -b`), then production build to `dist/` (`--mode prod`, `.env.prod`). Vite still does an optimized production build for any `--mode`.
+- `npm run build:stage` — same with Vite mode `stage` (`.env.stage`)
+- Env: `VITE_APP_ENV` and `VITE_API_URL` are typed in `src/ts/global/env.d.ts` and read through `src/configs/env.ts`; don't use `import.meta.env` elsewhere. API calls go to the same-origin `/api` (the Vite dev proxy targets `localhost:3000`; in Docker, nginx in `nginx.conf`). Full environment matrix: `../CLAUDE.md`.
 - `npm run lint` — ESLint over the whole project
 - `npm run preview` — serve the built `dist/`
 - Type-check only: `npx tsc -b`
