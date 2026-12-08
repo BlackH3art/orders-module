@@ -4,6 +4,7 @@ import { DatabaseModule, SeedModule } from '@app/database';
 import { CustomersModule } from './modules/customers/customers.module';
 import { HealthModule } from './modules/health/health.module';
 import { OrdersModule } from './modules/orders/orders.module';
+import { PaymentsModule } from './modules/payments/payments.module';
 import { ProductsModule } from './modules/products/products.module';
 
 @Module({
@@ -15,6 +16,7 @@ import { ProductsModule } from './modules/products/products.module';
     ProductsModule,
     CustomersModule,
     OrdersModule,
+    PaymentsModule,
   ],
 })
 export class AppModule {}

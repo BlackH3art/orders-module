@@ -12,4 +12,5 @@ export * from './modules/products/products.module';
 export * from './modules/products/products.service';
 export * from './utils/email.utils';
 export * from './utils/order-state.utils';
+export * from './utils/order-transitions.utils';
 export * from './utils/pricing.utils';

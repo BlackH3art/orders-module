@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 
 import { DomainError, ErrorCode } from '@app/common';
-import { PrismaService } from '@app/database';
+import { PrismaService, type Prisma } from '@app/database';
 
 import type { CustomerWithCoupons } from './customers.types';
 
@@ -25,5 +25,15 @@ export class CustomersService {
     }
 
     return customer;
+  }
+
+  async recordCompletedOrder(
+    tx: Prisma.TransactionClient,
+    customerId: string,
+  ): Promise<void> {
+    await tx.customer.update({
+      where: { id: customerId },
+      data: { completedOrdersCount: { increment: 1 } },
+    });
   }
 }

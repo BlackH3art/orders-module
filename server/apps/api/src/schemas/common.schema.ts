@@ -12,13 +12,15 @@ export const EmailInputSchema = z
 export const UuidParamSchema = z.uuid();
 
 /**
- * Optional `Idempotency-Key` header: a client-generated unique value (e.g. a uuid) per
+ * `Idempotency-Key` header: a client-generated unique value (e.g. a uuid) per
  * user intent, so a retried request (double click, network retry) has no second effect.
  */
-export const IdempotencyKeyHeaderSchema = z
-  .string()
+export const RequiredIdempotencyKeyHeaderSchema = z
+  .string({ error: 'The Idempotency-Key header is required' })
   .trim()
   .min(8)
-  .max(128)
-  .optional();
+  .max(128);
+
+export const IdempotencyKeyHeaderSchema =
+  RequiredIdempotencyKeyHeaderSchema.optional();
 export type IdempotencyKeyHeader = z.infer<typeof IdempotencyKeyHeaderSchema>;

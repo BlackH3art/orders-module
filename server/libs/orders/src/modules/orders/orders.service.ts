@@ -19,6 +19,10 @@ import {
   orderSummaryInclude,
 } from '../../constants/order-includes.constants';
 import { normalizeEmail } from '../../utils/email.utils';
+import {
+  assertPayable,
+  assertRefundable,
+} from '../../utils/order-transitions.utils';
 import { calculateQuote, mergeItems } from '../../utils/pricing.utils';
 import { CustomersService } from '../customers/customers.service';
 
@@ -195,6 +199,73 @@ export class OrdersService {
     ]);
 
     return { items, total };
+  }
+
+  /**
+   * pending → paid, inside the caller's transaction. The guarded update loses safely to a
+   * concurrent payment or expiry. Also counts the completed order and writes the
+   * `order_paid` outbox event, so the confirmation email is sent after commit.
+   */
+  async confirmPayment(
+    tx: Prisma.TransactionClient,
+    order: Pick<OrderDetails, 'id' | 'customerId'>,
+    paidAt: Date,
+  ): Promise<void> {
+    const { count } = await tx.order.updateMany({
+      where: {
+        id: order.id,
+        paymentStatus: 'pending',
+        expiresAt: { gt: paidAt },
+      },
+      data: { status: 'confirmed', paymentStatus: 'paid', paidAt },
+    });
+
+    if (count === 0) {
+      assertPayable(await this.currentState(tx, order.id), paidAt);
+      throw this.concurrentChange(order.id);
+    }
+
+    await this.customers.recordCompletedOrder(tx, order.customerId);
+
+    await tx.outboxEvent.create({
+      data: {
+        type: 'order_paid',
+        aggregateId: order.id,
+        payload: { orderId: order.id },
+      },
+    });
+  }
+
+  /** paid → refund_pending, inside the caller's transaction. */
+  async markRefundPending(
+    tx: Prisma.TransactionClient,
+    orderId: string,
+  ): Promise<void> {
+    const { count } = await tx.order.updateMany({
+      where: { id: orderId, paymentStatus: 'paid' },
+      data: { paymentStatus: 'refund_pending' },
+    });
+
+    if (count === 0) {
+      assertRefundable(await this.currentState(tx, orderId));
+      throw this.concurrentChange(orderId);
+    }
+  }
+
+  /** The guarded update matched nothing although the re-read state allows it: a concurrent change won. */
+  private concurrentChange(id: string): DomainError {
+    return new DomainError(
+      ErrorCode.InvalidStatusTransition,
+      'The order was changed by another request, reload and try again',
+      { id },
+    );
+  }
+
+  private currentState(tx: Prisma.TransactionClient, id: string) {
+    return tx.order.findUniqueOrThrow({
+      where: { id },
+      select: { id: true, paymentStatus: true, expiresAt: true },
+    });
   }
 
   private async findByIdempotencyKey(
