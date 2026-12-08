@@ -3,11 +3,10 @@ import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import type { EnvironmentVariables } from '@app/config';
 import { AppModule } from './app.module';
+import { configureApp } from './settings/app.setup';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
-  app.setGlobalPrefix('api');
-  app.enableShutdownHooks();
+  const app = configureApp(await NestFactory.create(AppModule));
 
   const config = app.get(ConfigService<EnvironmentVariables, true>);
   const port = config.get('PORT', { infer: true });

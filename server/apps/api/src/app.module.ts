@@ -1,20 +1,20 @@
 import { Module } from '@nestjs/common';
 import { AppConfigModule } from '@app/config';
 import { DatabaseModule, SeedModule } from '@app/database';
-import { OrdersModule } from '@app/orders';
-import { PaymentsModule } from '@app/payments';
-import { AppController } from './app.controller';
-import { AppService } from './app.service';
+import { CustomersModule } from './modules/customers/customers.module';
+import { HealthModule } from './modules/health/health.module';
+import { OrdersModule } from './modules/orders/orders.module';
+import { ProductsModule } from './modules/products/products.module';
 
 @Module({
   imports: [
     AppConfigModule,
     DatabaseModule,
     SeedModule,
+    HealthModule,
+    ProductsModule,
+    CustomersModule,
     OrdersModule,
-    PaymentsModule,
   ],
-  controllers: [AppController],
-  providers: [AppService],
 })
 export class AppModule {}

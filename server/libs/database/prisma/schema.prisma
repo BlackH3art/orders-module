@@ -122,6 +122,8 @@ enum PaymentStatus {
 /// snapshotted at creation, so later product/customer/coupon changes don't alter it.
 model Order {
   id                       String           @id @default(uuid(7)) @db.Uuid
+  /// Human-readable sequential number shown to customers (displayed as ORD-<number>).
+  number                   Int              @unique @default(autoincrement())
   customerId               String           @map("customer_id") @db.Uuid
   /// Snapshot: confirmation emails go to the address used for the order.
   customerEmail            String           @map("customer_email")
