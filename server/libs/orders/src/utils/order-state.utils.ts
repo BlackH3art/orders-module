@@ -1,9 +1,6 @@
-import {
-  OrderAction,
-  OrderEventType,
-  type OrderDetails,
-  type OrderEvent,
-} from './orders.types';
+import { OrderAction } from '../enums/order-action.enum';
+import { OrderEventType } from '../enums/order-event-type.enum';
+import type { OrderDetails, OrderEvent } from '../modules/orders/orders.types';
 
 /**
  * Pure, derived views of an order's state. The server decides which actions are possible,

@@ -1,7 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import type { App } from 'supertest/types';
-import type { OrderListResponse } from '../src/orders/orders.dto.schema';
+import type { OrderListResponse } from '../src/modules/orders/orders.dto.schema';
 import { createTestApp } from './create-test-app';
 import { createOrderFixtures } from './order-fixtures';
 

@@ -3,8 +3,13 @@ import { ConfigService } from '@nestjs/config';
 import { DomainError, ErrorCode } from '@app/common';
 import type { EnvironmentVariables } from '@app/config';
 import { Prisma, PrismaService } from '@app/database';
-import { CustomersService, normalizeEmail } from './customers.service';
-import { orderDetailsInclude, orderSummaryInclude } from './orders.queries';
+import {
+  orderDetailsInclude,
+  orderSummaryInclude,
+} from '../../constants/order-includes.constants';
+import { normalizeEmail } from '../../utils/email.utils';
+import { calculateQuote, mergeItems } from '../../utils/pricing.utils';
+import { CustomersService } from '../customers/customers.service';
 import type {
   CreateOrderResult,
   ListOrdersFilter,
@@ -13,7 +18,6 @@ import type {
   OrderRequest,
   Quote,
 } from './orders.types';
-import { calculateQuote, mergeItems } from './pricing';
 
 @Injectable()
 export class OrdersService {

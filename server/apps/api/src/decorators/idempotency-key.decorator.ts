@@ -3,8 +3,8 @@ import type { Request } from 'express';
 import {
   IdempotencyKeyHeaderSchema,
   type IdempotencyKeyHeader,
-} from './common.dto.schema';
-import { ZodValidationPipe } from './zod-validation.pipe';
+} from '../schemas/common.schema';
+import { ZodValidationPipe } from '../pipes/zod-validation.pipe';
 
 const pipe = new ZodValidationPipe(IdempotencyKeyHeaderSchema);
 

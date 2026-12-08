@@ -15,7 +15,7 @@ import {
   type OrderPage,
   type Quote,
 } from '@app/orders';
-import { EmailInputSchema } from '../common/common.dto.schema';
+import { EmailInputSchema } from '../../schemas/common.schema';
 
 // ─── Requests ────────────────────────────────────────────────────────────────
 

@@ -1,12 +1,13 @@
 import { DomainError, ErrorCode } from '@app/common';
-import type { Country, Currency, Product } from '@app/database';
+import type { Currency, Product } from '@app/database';
+import { VAT_RATE_BPS } from '../constants/vat.constants';
+import type { CustomerWithCoupons } from '../modules/customers/customers.types';
 import type {
   AppliedCoupon,
-  CustomerWithCoupons,
   OrderItemInput,
   Quote,
   QuoteLine,
-} from './orders.types';
+} from '../modules/orders/orders.types';
 
 /**
  * Pure pricing rules (no I/O, no framework), shared by quotes and order creation.
@@ -14,9 +15,6 @@ import type {
  * discount is taken off the net subtotal (rounded half-up); VAT is charged on the
  * discounted net (rounded half-up). Order totals are sums of the line amounts.
  */
-
-/** Standard VAT rate per delivery country, in basis points. */
-export const VAT_RATE_BPS: Record<Country, number> = { GB: 2000, IE: 2300 };
 
 /** round(numerator / denominator), halves rounded up; non-negative integers only. */
 export function divideRoundHalfUp(

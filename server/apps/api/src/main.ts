@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import type { EnvironmentVariables } from '@app/config';
 import { AppModule } from './app.module';
-import { configureApp } from './app.setup';
+import { configureApp } from './settings/app.setup';
 
 async function bootstrap() {
   const app = configureApp(await NestFactory.create(AppModule));

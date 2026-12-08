@@ -56,6 +56,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
         },
       };
     }
+
     if (exception instanceof HttpException) {
       const status = exception.getStatus();
       return {
@@ -67,7 +68,9 @@ export class HttpExceptionFilter implements ExceptionFilter {
         },
       };
     }
+
     this.logger.error(exception);
+
     return {
       status: HttpStatus.INTERNAL_SERVER_ERROR,
       body: { code: ErrorCode.InternalError, message: 'Internal server error' },

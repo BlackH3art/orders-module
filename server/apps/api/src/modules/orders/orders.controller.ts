@@ -14,9 +14,9 @@ import { OrdersService } from '@app/orders';
 import {
   UuidParamSchema,
   type IdempotencyKeyHeader,
-} from '../common/common.dto.schema';
-import { IdempotencyKey } from '../common/idempotency-key.decorator';
-import { ZodValidationPipe } from '../common/zod-validation.pipe';
+} from '../../schemas/common.schema';
+import { IdempotencyKey } from '../../decorators/idempotency-key.decorator';
+import { ZodValidationPipe } from '../../pipes/zod-validation.pipe';
 import {
   ListOrdersQuerySchema,
   OrderRequestBodySchema,

@@ -1,5 +1,5 @@
-import type { OrderDetails } from './orders.types';
-import { allowedActions, orderEvents } from './order-state';
+import type { OrderDetails } from '../modules/orders/orders.types';
+import { allowedActions, orderEvents } from './order-state.utils';
 
 const at = (minute: number) => new Date(Date.UTC(2026, 0, 1, 12, minute));
 

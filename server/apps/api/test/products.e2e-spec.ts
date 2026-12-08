@@ -1,7 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import type { App } from 'supertest/types';
-import { ProductResponseSchema } from '../src/products/products.dto.schema';
+import { ProductResponseSchema } from '../src/modules/products/products.dto.schema';
 import { createTestApp } from './create-test-app';
 
 describe('GET /api/products (e2e)', () => {

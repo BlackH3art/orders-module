@@ -1,7 +1,7 @@
 import { DomainError } from '@app/common';
 import type { DiscountCoupon, Product } from '@app/database';
-import type { CustomerWithCoupons } from './orders.types';
-import { calculateQuote, divideRoundHalfUp, mergeItems } from './pricing';
+import type { CustomerWithCoupons } from '../modules/customers/customers.types';
+import { calculateQuote, divideRoundHalfUp, mergeItems } from './pricing.utils';
 
 const product = (
   overrides: Partial<Product> & Pick<Product, 'id'>,

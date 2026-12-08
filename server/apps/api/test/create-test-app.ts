@@ -2,7 +2,7 @@ import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import type { App } from 'supertest/types';
 import { AppModule } from '../src/app.module';
-import { configureApp } from '../src/app.setup';
+import { configureApp } from '../src/settings/app.setup';
 
 /** Boots the real AppModule (test DB from .env.dev) with the production HTTP pipeline. */
 export async function createTestApp(): Promise<INestApplication<App>> {

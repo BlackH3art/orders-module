@@ -1,8 +1,6 @@
 import type {
   Country,
   Currency,
-  Customer,
-  DiscountCoupon,
   OrderStatus,
   PaymentStatus,
   Prisma,
@@ -11,11 +9,8 @@ import type {
 import type {
   orderDetailsInclude,
   orderSummaryInclude,
-} from './orders.queries';
-
-export type CustomerWithCoupons = Customer & {
-  discountCoupons: DiscountCoupon[];
-};
+} from '../../constants/order-includes.constants';
+import type { OrderEventType } from '../../enums/order-event-type.enum';
 
 /** One requested product. Duplicates of the same productId are merged by summing quantities. */
 export interface OrderItemInput {
@@ -69,28 +64,10 @@ export interface Quote {
   totalMinor: number;
 }
 
-/** An order with the relations its detail view needs (see orders.queries.ts). */
+/** An order with the relations its detail view needs (see constants/order-includes.constants.ts). */
 export type OrderDetails = Prisma.OrderGetPayload<{
   include: typeof orderDetailsInclude;
 }>;
-
-/** Actions a customer can take on an order right now; derived, never stored. */
-export const OrderAction = { Pay: 'pay', Refund: 'refund' } as const;
-export type OrderAction = (typeof OrderAction)[keyof typeof OrderAction];
-
-export const OrderEventType = {
-  OrderPlaced: 'order_placed',
-  PaymentFailed: 'payment_failed',
-  PaymentSucceeded: 'payment_succeeded',
-  OrderExpired: 'order_expired',
-  EmailSent: 'email_sent',
-  EmailFailed: 'email_failed',
-  RefundRequested: 'refund_requested',
-  RefundCompleted: 'refund_completed',
-  RefundFailed: 'refund_failed',
-} as const;
-export type OrderEventType =
-  (typeof OrderEventType)[keyof typeof OrderEventType];
 
 /** One entry of the order's activity timeline (derived from stored records). */
 export interface OrderEvent {
@@ -105,7 +82,7 @@ export interface CreateOrderResult {
   created: boolean;
 }
 
-/** An order as listed in the orders table (see orders.queries.ts). */
+/** An order as listed in the orders table (see constants/order-includes.constants.ts). */
 export type OrderSummary = Prisma.OrderGetPayload<{
   include: typeof orderSummaryInclude;
 }>;

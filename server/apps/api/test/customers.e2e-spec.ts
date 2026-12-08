@@ -1,7 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import type { App } from 'supertest/types';
-import { CustomerResponseSchema } from '../src/customers/customers.dto.schema';
+import { CustomerResponseSchema } from '../src/modules/customers/customers.dto.schema';
 import { createTestApp } from './create-test-app';
 
 describe('GET /api/customers/lookup (e2e)', () => {

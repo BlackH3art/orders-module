@@ -1,8 +1,8 @@
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import type { App } from 'supertest/types';
-import type { ProductResponse } from '../src/products/products.dto.schema';
-import { QuoteResponseSchema } from '../src/orders/orders.dto.schema';
+import type { ProductResponse } from '../src/modules/products/products.dto.schema';
+import { QuoteResponseSchema } from '../src/modules/orders/orders.dto.schema';
 import { createTestApp } from './create-test-app';
 import { seededProducts } from './seed-fixtures';
 

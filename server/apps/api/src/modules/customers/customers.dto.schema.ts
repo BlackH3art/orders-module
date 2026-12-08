@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { CustomerSchema, DiscountCouponSchema } from '@app/database';
 import type { CustomerWithCoupons } from '@app/orders';
-import { EmailInputSchema } from '../common/common.dto.schema';
+import { EmailInputSchema } from '../../schemas/common.schema';
 
 export const CustomerLookupQuerySchema = z.object({
   email: EmailInputSchema,
