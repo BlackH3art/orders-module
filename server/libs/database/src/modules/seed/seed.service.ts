@@ -1,8 +1,8 @@
 import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { AppEnv, EnvironmentVariables } from '@app/config';
-import { PrismaService } from '../prisma.service';
-import { SEED_CUSTOMERS, SEED_PRODUCTS } from './seed.data';
+import { PrismaService } from '../database/prisma.service';
+import { SEED_CUSTOMERS, SEED_PRODUCTS } from '../../data/seed.data';
 
 /** Environments that get demo data. prod is never seeded. */
 const SEEDED_ENVS: readonly AppEnv[] = ['dev', 'stage'];

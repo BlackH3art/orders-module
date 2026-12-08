@@ -1,7 +1,7 @@
 import type { ConfigService } from '@nestjs/config';
 import type { AppEnv, EnvironmentVariables } from '@app/config';
-import type { PrismaService } from '../prisma.service';
-import { SEED_CUSTOMERS, SEED_PRODUCTS } from './seed.data';
+import type { PrismaService } from '../database/prisma.service';
+import { SEED_CUSTOMERS, SEED_PRODUCTS } from '../../data/seed.data';
 import { SeedService } from './seed.service';
 
 function setup(appEnv: AppEnv, existing = { customers: 0, products: 0 }) {

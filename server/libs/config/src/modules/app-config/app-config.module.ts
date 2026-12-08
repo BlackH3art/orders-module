@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { validateEnv } from './env.validation';
+import { validateEnv } from '../../configs/env.validation';
 
 /**
  * Loads `.env.<APP_ENV>` (default `dev`) from the server root for local runs.

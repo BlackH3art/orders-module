@@ -1,2 +1,2 @@
-export * from './app-config.module';
-export * from './env.validation';
+export * from './configs/env.validation';
+export * from './modules/app-config/app-config.module';

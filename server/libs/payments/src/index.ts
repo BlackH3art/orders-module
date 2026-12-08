@@ -1,2 +1,2 @@
-export * from './payments.module';
-export * from './payments.service';
+export * from './modules/payments/payments.module';
+export * from './modules/payments/payments.service';
