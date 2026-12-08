@@ -3,8 +3,10 @@ import type {
   Currency,
   Customer,
   DiscountCoupon,
+  Prisma,
   ProductCategory,
 } from '@app/database';
+import type { orderDetailsInclude } from './orders.queries';
 
 export type CustomerWithCoupons = Customer & {
   discountCoupons: DiscountCoupon[];
@@ -60,4 +62,40 @@ export interface Quote {
   netMinor: number;
   vatMinor: number;
   totalMinor: number;
+}
+
+/** An order with the relations its detail view needs (see orders.queries.ts). */
+export type OrderDetails = Prisma.OrderGetPayload<{
+  include: typeof orderDetailsInclude;
+}>;
+
+/** Actions a customer can take on an order right now; derived, never stored. */
+export const OrderAction = { Pay: 'pay', Refund: 'refund' } as const;
+export type OrderAction = (typeof OrderAction)[keyof typeof OrderAction];
+
+export const OrderEventType = {
+  OrderPlaced: 'order_placed',
+  PaymentFailed: 'payment_failed',
+  PaymentSucceeded: 'payment_succeeded',
+  OrderExpired: 'order_expired',
+  EmailSent: 'email_sent',
+  EmailFailed: 'email_failed',
+  RefundRequested: 'refund_requested',
+  RefundCompleted: 'refund_completed',
+  RefundFailed: 'refund_failed',
+} as const;
+export type OrderEventType =
+  (typeof OrderEventType)[keyof typeof OrderEventType];
+
+/** One entry of the order's activity timeline (derived from stored records). */
+export interface OrderEvent {
+  type: OrderEventType;
+  at: Date;
+  message: string;
+}
+
+export interface CreateOrderResult {
+  order: OrderDetails;
+  /** false when an Idempotency-Key replay returned an existing order. */
+  created: boolean;
 }

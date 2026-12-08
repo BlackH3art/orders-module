@@ -1,6 +1,17 @@
 import { z } from 'zod';
-import { OrderLineSchema, OrderSchema } from '@app/database';
-import type { Quote } from '@app/orders';
+import {
+  NotificationSchema,
+  OrderLineSchema,
+  OrderSchema,
+  PaymentAttemptSchema,
+  RefundSchema,
+} from '@app/database';
+import {
+  allowedActions,
+  orderEvents,
+  type OrderDetails,
+  type Quote,
+} from '@app/orders';
 import { EmailInputSchema } from '../common/common.dto.schema';
 
 // ─── Requests ────────────────────────────────────────────────────────────────
@@ -70,5 +81,157 @@ export function toQuoteResponse(quote: Quote): QuoteResponse {
     netMinor: quote.netMinor,
     vatMinor: quote.vatMinor,
     totalMinor: quote.totalMinor,
+  };
+}
+
+export const OrderActionSchema = z.enum(['pay', 'refund']);
+
+export const OrderEventResponseSchema = z.object({
+  type: z.enum([
+    'order_placed',
+    'payment_failed',
+    'payment_succeeded',
+    'order_expired',
+    'email_sent',
+    'email_failed',
+    'refund_requested',
+    'refund_completed',
+    'refund_failed',
+  ]),
+  at: z.date(),
+  message: z.string(),
+});
+
+export const OrderLineResponseSchema = OrderLineSchema.pick({
+  productId: true,
+  productName: true,
+  unitPriceMinor: true,
+  quantity: true,
+  subtotalMinor: true,
+  discountMinor: true,
+  vatMinor: true,
+  totalMinor: true,
+}).extend({
+  productCategory: OrderLineSchema.shape.productCategory.unwrap(),
+});
+
+/** Full order as shown on its detail page (also returned by POST /orders). */
+export const OrderResponseSchema = OrderSchema.pick({
+  id: true,
+  number: true,
+  status: true,
+  paymentStatus: true,
+  currency: true,
+  deliveryCountry: true,
+  vatRateBps: true,
+  subtotalMinor: true,
+  discountMinor: true,
+  vatMinor: true,
+  totalMinor: true,
+  createdAt: true,
+  expiresAt: true,
+}).extend({
+  /** Display reference, e.g. ORD-1001. */
+  reference: z.string(),
+  netMinor: z.number().int().nonnegative(),
+  paidAt: OrderSchema.shape.paidAt.unwrap(),
+  expiredAt: OrderSchema.shape.expiredAt.unwrap(),
+  refundedAt: OrderSchema.shape.refundedAt.unwrap(),
+  coupon: AppliedCouponSchema.nullable(),
+  lines: z.array(OrderLineResponseSchema),
+  customer: z.object({
+    name: z.string(),
+    email: OrderSchema.shape.customerEmail,
+  }),
+  /** What the customer can do now; clients render actions from this, not from statuses. */
+  allowedActions: z.array(OrderActionSchema),
+  /** Outcome of the most recent payment attempt (a failed attempt keeps the order payable). */
+  lastPaymentAttempt: PaymentAttemptSchema.pick({
+    outcome: true,
+    createdAt: true,
+  })
+    .extend({
+      failureReason: PaymentAttemptSchema.shape.failureReason.unwrap(),
+    })
+    .nullable(),
+  /** Confirmation email delivery state, once the order is paid. */
+  emailStatus: NotificationSchema.shape.status.nullable(),
+  refund: RefundSchema.pick({
+    status: true,
+    amountMinor: true,
+    requestedAt: true,
+  })
+    .extend({ processedAt: RefundSchema.shape.processedAt.unwrap() })
+    .nullable(),
+  events: z.array(OrderEventResponseSchema),
+});
+export type OrderResponse = z.infer<typeof OrderResponseSchema>;
+
+export function formatOrderReference(number: number): string {
+  return `ORD-${number}`;
+}
+
+export function toOrderResponse(order: OrderDetails, now: Date): OrderResponse {
+  const coupon =
+    order.couponCode && order.couponDiscountPercentage !== null
+      ? {
+          code: order.couponCode,
+          discountPercentage: order.couponDiscountPercentage,
+          category: order.couponCategory,
+        }
+      : null;
+  const lastAttempt = order.paymentAttempts.at(-1);
+  const notification = order.notifications[0];
+
+  return {
+    id: order.id,
+    number: order.number,
+    reference: formatOrderReference(order.number),
+    status: order.status,
+    paymentStatus: order.paymentStatus,
+    currency: order.currency,
+    deliveryCountry: order.deliveryCountry,
+    vatRateBps: order.vatRateBps,
+    coupon,
+    lines: order.lines.map((line) => ({
+      productId: line.productId,
+      productName: line.productName,
+      productCategory: line.productCategory,
+      unitPriceMinor: line.unitPriceMinor,
+      quantity: line.quantity,
+      subtotalMinor: line.subtotalMinor,
+      discountMinor: line.discountMinor,
+      vatMinor: line.vatMinor,
+      totalMinor: line.totalMinor,
+    })),
+    subtotalMinor: order.subtotalMinor,
+    discountMinor: order.discountMinor,
+    netMinor: order.subtotalMinor - order.discountMinor,
+    vatMinor: order.vatMinor,
+    totalMinor: order.totalMinor,
+    createdAt: order.createdAt,
+    expiresAt: order.expiresAt,
+    paidAt: order.paidAt,
+    expiredAt: order.expiredAt,
+    refundedAt: order.refundedAt,
+    customer: { name: order.customer.name, email: order.customerEmail },
+    allowedActions: allowedActions(order, now),
+    lastPaymentAttempt: lastAttempt
+      ? {
+          outcome: lastAttempt.outcome,
+          failureReason: lastAttempt.failureReason,
+          createdAt: lastAttempt.createdAt,
+        }
+      : null,
+    emailStatus: notification?.status ?? null,
+    refund: order.refund
+      ? {
+          status: order.refund.status,
+          amountMinor: order.refund.amountMinor,
+          requestedAt: order.refund.requestedAt,
+          processedAt: order.refund.processedAt,
+        }
+      : null,
+    events: orderEvents(order),
   };
 }
