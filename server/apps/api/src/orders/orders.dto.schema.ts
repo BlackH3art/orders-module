@@ -3,13 +3,16 @@ import {
   NotificationSchema,
   OrderLineSchema,
   OrderSchema,
+  OrderStatusSchema,
   PaymentAttemptSchema,
+  PaymentStatusSchema,
   RefundSchema,
 } from '@app/database';
 import {
   allowedActions,
   orderEvents,
   type OrderDetails,
+  type OrderPage,
   type Quote,
 } from '@app/orders';
 import { EmailInputSchema } from '../common/common.dto.schema';
@@ -233,5 +236,66 @@ export function toOrderResponse(order: OrderDetails, now: Date): OrderResponse {
         }
       : null,
     events: orderEvents(order),
+  };
+}
+
+// ─── Orders list ─────────────────────────────────────────────────────────────
+
+export const ListOrdersQuerySchema = z.object({
+  email: EmailInputSchema,
+  status: OrderStatusSchema.optional(),
+  paymentStatus: PaymentStatusSchema.optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(20),
+});
+export type ListOrdersQuery = z.infer<typeof ListOrdersQuerySchema>;
+
+export const OrderSummaryResponseSchema = OrderSchema.pick({
+  id: true,
+  number: true,
+  status: true,
+  paymentStatus: true,
+  currency: true,
+  totalMinor: true,
+  customerEmail: true,
+  createdAt: true,
+  expiresAt: true,
+}).extend({
+  reference: z.string(),
+  /** Total quantity across lines. */
+  itemCount: z.number().int().positive(),
+  lastPaymentOutcome: PaymentAttemptSchema.shape.outcome.nullable(),
+});
+
+export const OrderListResponseSchema = z.object({
+  items: z.array(OrderSummaryResponseSchema),
+  page: z.number().int(),
+  pageSize: z.number().int(),
+  total: z.number().int(),
+});
+export type OrderListResponse = z.infer<typeof OrderListResponseSchema>;
+
+export function toOrderListResponse(
+  { items, total }: OrderPage,
+  query: ListOrdersQuery,
+): OrderListResponse {
+  return {
+    items: items.map((order) => ({
+      id: order.id,
+      number: order.number,
+      reference: formatOrderReference(order.number),
+      status: order.status,
+      paymentStatus: order.paymentStatus,
+      currency: order.currency,
+      totalMinor: order.totalMinor,
+      customerEmail: order.customerEmail,
+      createdAt: order.createdAt,
+      expiresAt: order.expiresAt,
+      itemCount: order.lines.reduce((sum, line) => sum + line.quantity, 0),
+      lastPaymentOutcome: order.paymentAttempts[0]?.outcome ?? null,
+    })),
+    page: query.page,
+    pageSize: query.pageSize,
+    total,
   };
 }

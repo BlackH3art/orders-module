@@ -1,9 +1,11 @@
 import {
   Body,
   Controller,
+  Get,
   HttpCode,
   HttpStatus,
   Post,
+  Query,
   Res,
 } from '@nestjs/common';
 import type { Response } from 'express';
@@ -12,9 +14,13 @@ import type { IdempotencyKeyHeader } from '../common/common.dto.schema';
 import { IdempotencyKey } from '../common/idempotency-key.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import {
+  ListOrdersQuerySchema,
   OrderRequestBodySchema,
+  toOrderListResponse,
   toOrderResponse,
   toQuoteResponse,
+  type ListOrdersQuery,
+  type OrderListResponse,
   type OrderRequestBody,
   type OrderResponse,
   type QuoteResponse,
@@ -23,6 +29,17 @@ import {
 @Controller('orders')
 export class OrdersController {
   constructor(private readonly orders: OrdersService) {}
+
+  /**
+   * GET /api/orders?email=&status=&paymentStatus=&page=&pageSize= — a customer's orders,
+   * newest first. Filtering by email is not access control (there is no auth).
+   */
+  @Get()
+  async list(
+    @Query(new ZodValidationPipe(ListOrdersQuerySchema)) query: ListOrdersQuery,
+  ): Promise<OrderListResponse> {
+    return toOrderListResponse(await this.orders.list(query), query);
+  }
 
   /**
    * POST /api/orders/quote — prices a prospective order (lines, discount, VAT, total)

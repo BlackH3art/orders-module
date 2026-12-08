@@ -8,3 +8,13 @@ export const orderDetailsInclude = {
   refund: true,
   notifications: { where: { type: 'order_confirmation' } },
 } as const satisfies Prisma.OrderInclude;
+
+/** Relations loaded for a row of the orders list. */
+export const orderSummaryInclude = {
+  lines: { select: { quantity: true } },
+  paymentAttempts: {
+    select: { outcome: true },
+    orderBy: { createdAt: 'desc' },
+    take: 1,
+  },
+} as const satisfies Prisma.OrderInclude;

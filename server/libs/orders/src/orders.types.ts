@@ -3,10 +3,15 @@ import type {
   Currency,
   Customer,
   DiscountCoupon,
+  OrderStatus,
+  PaymentStatus,
   Prisma,
   ProductCategory,
 } from '@app/database';
-import type { orderDetailsInclude } from './orders.queries';
+import type {
+  orderDetailsInclude,
+  orderSummaryInclude,
+} from './orders.queries';
 
 export type CustomerWithCoupons = Customer & {
   discountCoupons: DiscountCoupon[];
@@ -98,4 +103,24 @@ export interface CreateOrderResult {
   order: OrderDetails;
   /** false when an Idempotency-Key replay returned an existing order. */
   created: boolean;
+}
+
+/** An order as listed in the orders table (see orders.queries.ts). */
+export type OrderSummary = Prisma.OrderGetPayload<{
+  include: typeof orderSummaryInclude;
+}>;
+
+export interface ListOrdersFilter {
+  /** Orders of the customer with this email (no auth: email is the identity). */
+  email: string;
+  status?: OrderStatus;
+  paymentStatus?: PaymentStatus;
+  /** 1-based. */
+  page: number;
+  pageSize: number;
+}
+
+export interface OrderPage {
+  items: OrderSummary[];
+  total: number;
 }

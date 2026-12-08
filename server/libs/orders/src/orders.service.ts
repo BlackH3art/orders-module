@@ -4,9 +4,11 @@ import { DomainError, ErrorCode } from '@app/common';
 import type { EnvironmentVariables } from '@app/config';
 import { Prisma, PrismaService } from '@app/database';
 import { CustomersService, normalizeEmail } from './customers.service';
-import { orderDetailsInclude } from './orders.queries';
+import { orderDetailsInclude, orderSummaryInclude } from './orders.queries';
 import type {
   CreateOrderResult,
+  ListOrdersFilter,
+  OrderPage,
   OrderDetails,
   OrderRequest,
   Quote,
@@ -141,6 +143,26 @@ export class OrdersService {
       }
       throw error;
     }
+  }
+
+  /** A customer's orders, newest first. An unknown email simply has no orders. */
+  async list(filter: ListOrdersFilter): Promise<OrderPage> {
+    const where: Prisma.OrderWhereInput = {
+      customer: { email: normalizeEmail(filter.email) },
+      status: filter.status,
+      paymentStatus: filter.paymentStatus,
+    };
+    const [items, total] = await this.prisma.$transaction([
+      this.prisma.order.findMany({
+        where,
+        include: orderSummaryInclude,
+        orderBy: { createdAt: 'desc' },
+        skip: (filter.page - 1) * filter.pageSize,
+        take: filter.pageSize,
+      }),
+      this.prisma.order.count({ where }),
+    ]);
+    return { items, total };
   }
 
   /** @throws DomainError IDEMPOTENCY_KEY_REUSED when the key belongs to another customer's order */
