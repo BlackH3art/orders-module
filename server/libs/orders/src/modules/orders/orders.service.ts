@@ -1,8 +1,19 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+
 import { DomainError, ErrorCode } from '@app/common';
 import type { EnvironmentVariables } from '@app/config';
-import { Prisma, PrismaService } from '@app/database';
+import { isUniqueViolation, Prisma, PrismaService } from '@app/database';
+
+import type {
+  CreateOrderResult,
+  ListOrdersFilter,
+  OrderDetails,
+  OrderPage,
+  OrderRequest,
+  Quote,
+} from './orders.types';
+
 import {
   orderDetailsInclude,
   orderSummaryInclude,
@@ -10,14 +21,6 @@ import {
 import { normalizeEmail } from '../../utils/email.utils';
 import { calculateQuote, mergeItems } from '../../utils/pricing.utils';
 import { CustomersService } from '../customers/customers.service';
-import type {
-  CreateOrderResult,
-  ListOrdersFilter,
-  OrderPage,
-  OrderDetails,
-  OrderRequest,
-  Quote,
-} from './orders.types';
 
 @Injectable()
 export class OrdersService {
@@ -27,13 +30,15 @@ export class OrdersService {
     private readonly config: ConfigService<EnvironmentVariables, true>,
   ) {}
 
-  /** Prices an order without side effects (checkout summary). Same rules as placing it. */
   async quote(request: OrderRequest): Promise<Quote> {
     const customer = await this.customers.getByEmail(request.email);
+
     const productIds = mergeItems(request.items).map((i) => i.productId);
+
     const products = await this.prisma.product.findMany({
       where: { id: { in: productIds } },
     });
+
     return calculateQuote({
       customer,
       products,
@@ -56,10 +61,12 @@ export class OrdersService {
   ): Promise<CreateOrderResult> {
     if (idempotencyKey) {
       const existing = await this.findByIdempotencyKey(idempotencyKey, request);
+
       if (existing) return { order: existing, created: false };
     }
 
     const customer = await this.customers.getByEmail(request.email);
+
     const items = mergeItems(request.items).sort((a, b) =>
       a.productId.localeCompare(b.productId),
     );
@@ -72,6 +79,7 @@ export class OrdersService {
         const products = await tx.product.findMany({
           where: { id: { in: items.map((i) => i.productId) } },
         });
+
         const quote = calculateQuote({
           customer,
           products,
@@ -90,8 +98,8 @@ export class OrdersService {
             },
             data: { inStock: { decrement: quantity } },
           });
+
           if (count === 0) {
-            // Lost a race with a concurrent order for the last items.
             throw new DomainError(
               ErrorCode.InsufficientStock,
               'Not enough stock left for this order',
@@ -101,6 +109,10 @@ export class OrdersService {
         }
 
         const createdAt = new Date();
+        const expiresAt = new Date(
+          createdAt.getTime() + expiryMinutes * 60_000,
+        );
+
         return tx.order.create({
           data: {
             customerId: customer.id,
@@ -117,7 +129,7 @@ export class OrdersService {
             totalMinor: quote.totalMinor,
             idempotencyKey,
             createdAt,
-            expiresAt: new Date(createdAt.getTime() + expiryMinutes * 60_000),
+            expiresAt,
             lines: {
               create: quote.lines.map((line) => ({
                 productId: line.productId,
@@ -135,39 +147,42 @@ export class OrdersService {
           include: orderDetailsInclude,
         });
       });
+
       return { order, created: true };
     } catch (error) {
-      // Two concurrent requests with the same key: the loser returns the winner's order.
       if (idempotencyKey && isUniqueViolation(error)) {
         const existing = await this.findByIdempotencyKey(
           idempotencyKey,
           request,
         );
+
         if (existing) return { order: existing, created: false };
       }
+
       throw error;
     }
   }
 
-  /** @throws DomainError ORDER_NOT_FOUND */
   async getById(id: string): Promise<OrderDetails> {
     const order = await this.prisma.order.findUnique({
       where: { id },
       include: orderDetailsInclude,
     });
+
     if (!order) {
       throw new DomainError(ErrorCode.OrderNotFound, 'Order not found', { id });
     }
+
     return order;
   }
 
-  /** A customer's orders, newest first. An unknown email simply has no orders. */
   async list(filter: ListOrdersFilter): Promise<OrderPage> {
     const where: Prisma.OrderWhereInput = {
       customer: { email: normalizeEmail(filter.email) },
       status: filter.status,
       paymentStatus: filter.paymentStatus,
     };
+
     const [items, total] = await this.prisma.$transaction([
       this.prisma.order.findMany({
         where,
@@ -178,10 +193,10 @@ export class OrdersService {
       }),
       this.prisma.order.count({ where }),
     ]);
+
     return { items, total };
   }
 
-  /** @throws DomainError IDEMPOTENCY_KEY_REUSED when the key belongs to another customer's order */
   private async findByIdempotencyKey(
     idempotencyKey: string,
     request: OrderRequest,
@@ -190,19 +205,14 @@ export class OrdersService {
       where: { idempotencyKey },
       include: orderDetailsInclude,
     });
+
     if (existing && existing.customerEmail !== normalizeEmail(request.email)) {
       throw new DomainError(
         ErrorCode.IdempotencyKeyReused,
         'This Idempotency-Key was already used for a different request',
       );
     }
+
     return existing;
   }
-}
-
-function isUniqueViolation(error: unknown): boolean {
-  return (
-    error instanceof Prisma.PrismaClientKnownRequestError &&
-    error.code === 'P2002'
-  );
 }
