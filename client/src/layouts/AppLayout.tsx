@@ -1,11 +1,14 @@
 import type { FC } from 'react';
 import { NavLink, Outlet, ScrollRestoration } from 'react-router';
 
-import { Paths } from '@router/paths.ts';
+import { CartSheet } from '@components/cart/CartSheet.tsx';
+import { CustomerStatus } from '@components/customer/CustomerStatus.tsx';
+
 import { cn } from '@lib/utils.ts';
+import { Paths } from '@router/paths.ts';
 
 const NAV_ITEMS = [
-  { to: Paths.Products, label: 'Products', end: true },
+  { to: Paths.Products, label: 'Products', end: false },
   { to: Paths.Orders, label: 'Orders', end: false },
 ] as const;
 
@@ -33,6 +36,11 @@ export const AppLayout: FC = () => {
               </NavLink>
             ))}
           </nav>
+
+          <div className="ml-auto flex items-center gap-4">
+            <CustomerStatus />
+            <CartSheet />
+          </div>
         </div>
       </header>
 

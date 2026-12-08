@@ -1,4 +1,4 @@
-import { createBrowserRouter } from 'react-router';
+import { createBrowserRouter, redirect } from 'react-router';
 
 import { AppLayout } from '@layouts/AppLayout.tsx';
 import { CheckoutPage } from '@pages/CheckoutPage.tsx';
@@ -15,11 +15,30 @@ export const router = createBrowserRouter([
     Component: AppLayout,
     ErrorBoundary: RouteErrorPage,
     children: [
-      { path: Paths.Products, Component: ProductsPage },
-      { path: Paths.Checkout, Component: CheckoutPage },
-      { path: Paths.Orders, Component: OrdersPage },
-      { path: Paths.OrderDetails, Component: OrderDetailsPage },
-      { path: '*', Component: NotFoundPage },
+      { 
+        path: Paths.Home, 
+        loader: () => redirect(Paths.Products)
+      },
+      {
+        path: Paths.Products,
+        element: <ProductsPage />,
+      },
+      {
+        path: Paths.Checkout,
+        element: <CheckoutPage />,
+      },
+      {
+        path: Paths.Orders,
+        element: <OrdersPage />,
+      },
+      {
+        path: Paths.OrderDetails,
+        element: <OrderDetailsPage />,
+      },
+      {
+        path: '*',
+        element: <NotFoundPage />,
+      },
     ],
   },
 ]);

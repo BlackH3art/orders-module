@@ -1,15 +1,8 @@
 import { resolve } from 'node:path';
 import { defineConfig, type InputTransformerFn } from 'orval';
 
-/**
- * Generates TanStack Query hooks and models from the server's OpenAPI document
- * (`../server/openapi.json`). Run `npm run api:generate`; never edit `src/api/generated`.
- */
-
-/** Paths below are relative to the client root (Orval resolves them from this file's folder). */
 const fromClient = (path: string) => resolve(import.meta.dirname, '../..', path);
 
-/** Server paths carry its global `/api` prefix; the axios base URL (VITE_API_URL) adds it. */
 const stripApiPrefix: InputTransformerFn = (spec) => ({
   ...spec,
   paths: Object.fromEntries(
@@ -36,6 +29,9 @@ export default defineConfig({
       headers: true,
       override: {
         mutator: { path: fromClient('src/api/api-client.ts'), name: 'apiRequest' },
+        operations: {
+          quoteOrder: { query: { useQuery: true, useMutation: false } },
+        },
       },
     },
   },

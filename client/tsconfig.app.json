@@ -33,6 +33,7 @@
       "@shadcn/*": ["./src/components/ui/*"],
       "@components/*": ["./src/components/*"],
       "@configs/*": ["./src/configs/*"],
+      "@constants/*": ["./src/constants/*"],
       "@api/*": ["./src/api/*"],
       "@interfaces/*": ["./src/ts/interfaces/*"],
       "@typings/*": ["./src/ts/types/*"],
