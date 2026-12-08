@@ -5,3 +5,4 @@ coverage
 !.env.prod.example
 **/*.spec.ts
 apps/*/test
+libs/database/src/generated
