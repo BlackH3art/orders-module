@@ -1,22 +1,43 @@
+import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
+
 import { ProductSchema, type Product } from '@app/database';
 
-/** Product as exposed to clients: documented `priceList` shape, prices in minor units excl. VAT. */
+import { ProductCategoryEnum } from '../../schemas/enums.schema';
+
 export const ProductResponseSchema = ProductSchema.pick({
   id: true,
   name: true,
   shortDescription: true,
   allowSellingWhenOutOfStock: true,
-}).extend({
-  category: ProductSchema.shape.category.unwrap(), // nullish → nullable
-  /** Never negative: backorders can push the stored value below zero. */
-  inStock: ProductSchema.shape.inStock.nonnegative(),
-  priceList: z.object({
-    gbpMinor: ProductSchema.shape.priceGbpMinor.unwrap().unwrap().optional(),
-    eurMinor: ProductSchema.shape.priceEurMinor.unwrap().unwrap().optional(),
-  }),
-});
+})
+  .extend({
+    category: ProductCategoryEnum.nullable(),
+    inStock: ProductSchema.shape.inStock.nonnegative().meta({
+      description:
+        'Units in stock; never negative even when backorders push it below zero',
+    }),
+    priceList: z
+      .object({
+        gbpMinor: ProductSchema.shape.priceGbpMinor
+          .unwrap()
+          .unwrap()
+          .optional(),
+        eurMinor: ProductSchema.shape.priceEurMinor
+          .unwrap()
+          .unwrap()
+          .optional(),
+      })
+      .meta({
+        id: 'PriceList',
+        description:
+          'Prices in minor units excl. VAT; a missing currency means not sold in it',
+      }),
+  })
+  .meta({ id: 'Product' });
 export type ProductResponse = z.infer<typeof ProductResponseSchema>;
+
+export class ProductResponseDto extends createZodDto(ProductResponseSchema) {}
 
 export function toProductResponse(product: Product): ProductResponse {
   return {
