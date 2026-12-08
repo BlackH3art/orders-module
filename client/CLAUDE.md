@@ -2,7 +2,7 @@
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 ## Project state
-This is the `client` half of the Orders module. Business context, requirements, assumptions and the status model are in `../CLAUDE.md`; read that first. The backend is a NestJS app in `../server` (see `../server/CLAUDE.md`). The client is a Vite `react-ts` app with Tailwind v4 and shadcn/ui set up. `src/App.tsx` is still a placeholder, and there is no routing, state management, API layer or backend integration yet. No git repository has been initialized.
+This is the `client` half of the Orders module. Business context, requirements, assumptions and the status model are in `../CLAUDE.md`; read that first. The backend is a NestJS app in `../server` (see `../server/CLAUDE.md`). The client is a Vite `react-ts` app with Tailwind v4, shadcn/ui, React Router (data mode) and TanStack Query set up. Pages are placeholders; there is no API layer (Orval hooks), cart store or backend integration yet.
 
 ## What the client must do
 The customer-facing UI for the Orders module. There is no auth; the customer identifies by email.
@@ -13,7 +13,8 @@ The customer-facing UI for the Orders module. There is no auth; the customer ide
 
 ## Client rules
 - Visual reference: `../.doc/frontend-design-handoff/DESIGN.md` and its prototype. Follow its look, screens and flows, but this file, `../CLAUDE.md` and the server contract take precedence (folder structure, shadcn `b27GcrRo` preset with Base UI, semantic tokens, status model).
-- Server state goes through **TanStack Query** (planned; not installed yet). Use it for polling non-terminal orders, too.
+- Server state goes through **TanStack Query**. Use it for polling non-terminal orders, too (`refetchInterval` per query). The single `queryClient` is in `src/lib/query-client.ts` (defaults in `src/configs/query-client.config.ts`: `staleTime` 30s, one query retry, no mutation retries); `src/main.tsx` provides it (`QueryClientProvider`) and shows the devtools in `dev` only.
+- Routing: **React Router in data mode**. `src/router/router.tsx` (`createBrowserRouter`, route objects with `Component`/`ErrorBoundary`), paths in `src/router/paths.ts` (`Paths`, build links with `generatePath`). `AppLayout` (`src/layouts`) renders the nav and `<Outlet />`; each route renders a page from `src/pages`. Import from `react-router` (there is no `react-router-dom`).
 - **The server is the source of truth for money and status.** Never compute prices, VAT, discounts or totals client-side. Only display them. Format minor units with `Intl.NumberFormat` using the order's currency (`amountMinor / 100`).
 - Decide which actions to show from the status returned by the API. The server still enforces every transition. Handle `409`-style conflicts, such as paying an order that just expired, by refetching and showing the new state.
 - Expiry and refund completion happen in the background on the server, so **poll** order details while the order is in a non-terminal state (`pending`, `refund_pending`). The countdown is cosmetic; when it hits zero, refetch rather than assuming the order expired.
@@ -57,7 +58,7 @@ No test runner is configured yet (no Vitest/Jest in `package.json`).
 - Initialized from preset `b27GcrRo` (style `base-rhea`, neutral, Inter font, lucide icons). Primitives are **Base UI** (`@base-ui/react`), not Radix: custom triggers use the `render` prop, not `asChild`.
 - Add components with `npx shadcn@latest add <name>`; they land in `src/components/ui` and are not hand-edited beyond deliberate restyles. Re-apply/update the preset with `npx shadcn@latest apply b27GcrRo` (`--only theme,font` to skip component reinstall).
 - `cn()` comes from the `cn` package (shadcn's clsx + tailwind-merge replacement), re-exported in `src/lib/utils.ts`; import it from `@/lib/utils`.
-- Import alias `@/*` → `src/*` (tsconfig `paths` + Vite `resolve.alias`).
+- Import aliases (`@/*`, `@pages/*`, `@shadcn/*`, `@lib/*`, …) are declared once in tsconfig `paths`; Vite reads them via `resolve.tsconfigPaths`. Add a new alias to both `tsconfig.json` and `tsconfig.app.json`.
 - The app is **dark-only**: `class="dark"` is set statically on `<html>` in `index.html`, and `color-scheme: dark` is set in `src/styles/index.css`. Don't add a theme toggle or `prefers-color-scheme` logic. The light `:root` tokens in `index.css` exist only so the shadcn CLI can keep updating them; edit colors in the `.dark` block.
 - Tailwind v4 with no config file: theme tokens live in `src/styles/index.css` (`@theme inline`). Use semantic tokens (`bg-background`, `text-muted-foreground`), not raw colors.
 - ESLint's `react-refresh/only-export-components` is disabled for `src/components/ui/**` because shadcn files export variants (e.g. `buttonVariants`).
