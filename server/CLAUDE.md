@@ -86,6 +86,7 @@ A module touches only its own tables; cross-module work goes through the other m
 | `POST /orders/:id/refund` | Full refund request (`202` accepted, `200` already requested) |
 
 - **Errors**: always `{ code, message, details? }`. Libs throw `DomainError(ErrorCode.X, …)`; `filters/http-exception.filter.ts` is the only code → status map: `400` request validation, `404` unknown customer/order/route, `422` business rules, `409` invalid transition or expired order, `500` unexpected (logged, never leaked).
+- **OpenAPI**: Swagger UI at `/api/docs`, JSON at `/api/docs/openapi.json` (`settings/openapi.setup.ts`, `@nestjs/swagger` + `nestjs-zod`). `server/openapi.json` is committed and is the input for the client's Orval hooks: regenerate it with `npm run openapi` (no DB/Redis needed) whenever an endpoint or DTO changes. Every handler has `@ApiOperation({ operationId })` (becomes the hook name), `@ApiTags`, its success response DTO and `@ApiErrorResponses(...)`.
 - **Order view**: `reference` (`ORD-<number>`), statuses, server-derived `allowedActions` (`pay` while pending and before `expiresAt`, `refund` when paid), `lastPaymentAttempt`, `emailStatus`, `refund`, `events` (timeline, newest first). Clients render actions from `allowedActions`.
 
 ## Testing
@@ -97,6 +98,7 @@ A module touches only its own tables; cross-module work goes through the other m
 - `npm run dev`: test infra + all three apps in watch mode against `.env.dev`. `npm run start:<app>` for one app.
 - `npm run infra:test:up` / `infra:test:down`: test Postgres + Redis.
 - `npm run db:generate` | `db:deploy` | `db:studio`
+- `npm run openapi`: regenerate `openapi.json`
 - `npm run build` (prisma generate + all apps), `npm run lint`, `npm run format`
 - `npm test`, `npm run test:e2e` (needs test infra), `npm run test:cov`. Always run Jest through the scripts: they add `--experimental-vm-modules`, which Prisma 7 needs.
 
@@ -106,5 +108,6 @@ A module touches only its own tables; cross-module work goes through the other m
 - **No functions declared outside classes** in services, controllers, modules, pipes, filters, etc. A function is either a `private` method of the class that uses it, or exported from `utils/` (pure) or `helpers/` (depends on an external library) when it is reusable.
 - Money: integer minor units with an explicit currency; never floats.
 - **Zod everywhere, no `class-validator`**: request schemas are validated with `new ZodValidationPipe(Schema)` on `@Body`/`@Query`/`@Param` (`@IdempotencyKey()` for the header, `@IdempotencyKey({ required: true })` to require it). Response schemas are derived from the generated Prisma schemas (`OrderSchema.pick(...).extend(...)`). Types come from `z.infer`.
+- **OpenAPI DTOs**: `export class XDto extends createZodDto(XSchema) {}` next to the schema in `<name>.dto.schema.ts`; type `@Body`/`@Query` params with it. Name reusable schemas with `.meta({ id: 'Order' })` (shared enums: `schemas/enums.schema.ts`). Response timestamps are ISO strings (`IsoDateTimeSchema`, mappers call `.toISOString()`): `z.date()` can't be represented in JSON Schema.
 - Config: declare every variable in `envSchema` (`libs/config/src/configs/env.validation.ts`); read it with `ConfigService<EnvironmentVariables, true>` and `{ infer: true }`, never `process.env`. Adding a variable means updating `.env.dev`, `.env.stage` and `.env.prod.example` too.
 - Keep `@nestjs/config` on 4.x (12.x is ESM-only and breaks Jest).

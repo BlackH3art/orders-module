@@ -1,0 +1,1586 @@
+{
+  "openapi": "3.0.0",
+  "paths": {
+    "/api/health": {
+      "get": {
+        "operationId": "getHealth",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Liveness and database reachability",
+        "tags": [
+          "health"
+        ]
+      }
+    },
+    "/api/products": {
+      "get": {
+        "operationId": "listProducts",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProductResponseDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "The catalogue customers browse to build an order",
+        "tags": [
+          "products"
+        ]
+      }
+    },
+    "/api/customers/lookup": {
+      "get": {
+        "description": "Returns delivery country, order currency and discount coupons.",
+        "operationId": "lookupCustomer",
+        "parameters": [
+          {
+            "name": "email",
+            "required": true,
+            "in": "query",
+            "description": "Customer email (trimmed, case-insensitive)",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Customer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed (VALIDATION_FAILED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Customer or order not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Identify the customer by email (no auth)",
+        "tags": [
+          "customers"
+        ]
+      }
+    },
+    "/api/orders": {
+      "get": {
+        "description": "Filtered by email; there is no auth, so this is not access control.",
+        "operationId": "listOrders",
+        "parameters": [
+          {
+            "name": "email",
+            "required": true,
+            "in": "query",
+            "description": "Customer email; there is no auth, so this is not access control",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/OrderStatus"
+            }
+          },
+          {
+            "name": "paymentStatus",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/PaymentStatus"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 9007199254740991,
+              "default": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "pageSize",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed (VALIDATION_FAILED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "A customer's orders, newest first",
+        "tags": [
+          "orders"
+        ]
+      },
+      "post": {
+        "description": "Reserves stock; payment is due before expiresAt. With an Idempotency-Key, a retry returns the existing order.",
+        "operationId": "createOrder",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Client-generated unique value per order attempt (8–128 chars)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Idempotency-Key replay: the existing order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Order"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Order placed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Order"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed (VALIDATION_FAILED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Customer or order not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Business rule violated (stock, coupon, currency, idempotency key)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Place an order",
+        "tags": [
+          "orders"
+        ]
+      }
+    },
+    "/api/orders/{id}": {
+      "get": {
+        "description": "Lines, totals, statuses, allowed actions, payment/email/refund state and activity. Poll it while the order is pending: expiry happens in the background.",
+        "operationId": "getOrder",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Order"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed (VALIDATION_FAILED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Customer or order not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Full order details",
+        "tags": [
+          "orders"
+        ]
+      }
+    },
+    "/api/orders/quote": {
+      "post": {
+        "description": "Same rules as placing it (VAT, coupon, currency, stock); stock is re-checked on creation.",
+        "operationId": "quoteOrder",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Quote"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed (VALIDATION_FAILED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Customer or order not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Business rule violated (stock, coupon, currency, idempotency key)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Price a prospective order without side effects",
+        "tags": [
+          "orders"
+        ]
+      }
+    },
+    "/api/orders/{id}/payments": {
+      "post": {
+        "description": "A failed attempt is recorded and the order stays payable until it expires; a successful one confirms the order and triggers the confirmation email.",
+        "operationId": "payOrder",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Client-generated unique value per payment attempt (8–128 chars); reuse it when retrying",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Idempotency-Key replay: the recorded attempt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentResult"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Attempt recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed (VALIDATION_FAILED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Customer or order not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not allowed in the current status (INVALID_STATUS_TRANSITION, ORDER_EXPIRED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Business rule violated (stock, coupon, currency, idempotency key)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Simulated payment attempt",
+        "tags": [
+          "payments"
+        ]
+      }
+    },
+    "/api/orders/{id}/refund": {
+      "post": {
+        "description": "Processed in the background; poll the order until paymentStatus is refunded (or the refund status is failed).",
+        "operationId": "refundOrder",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The order already has a refund (repeated request)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefundResult"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Refund accepted for processing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefundResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed (VALIDATION_FAILED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Customer or order not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not allowed in the current status (INVALID_STATUS_TRANSITION, ORDER_EXPIRED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Request a full refund of a paid order",
+        "tags": [
+          "refunds"
+        ]
+      }
+    }
+  },
+  "info": {
+    "title": "Orders API",
+    "description": "Orders module: products, customer lookup, quotes, orders, simulated payments and refunds. Errors always use the ErrorResponse body. Amounts are integer minor units.",
+    "version": "1.0.0",
+    "contact": {}
+  },
+  "tags": [],
+  "servers": [],
+  "components": {
+    "schemas": {
+      "HealthResponse": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok"
+            ]
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "ProductCategory": {
+        "type": "string",
+        "enum": [
+          "furniture",
+          "electronics"
+        ]
+      },
+      "PriceList": {
+        "type": "object",
+        "properties": {
+          "gbpMinor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "eurMinor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "description": "Prices in minor units excl. VAT; a missing currency means not sold in it"
+      },
+      "Product": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "shortDescription": {
+            "type": "string"
+          },
+          "allowSellingWhenOutOfStock": {
+            "type": "boolean"
+          },
+          "category": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProductCategory"
+              }
+            ],
+            "nullable": true
+          },
+          "inStock": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Units in stock; never negative even when backorders push it below zero"
+          },
+          "priceList": {
+            "$ref": "#/components/schemas/PriceList"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "shortDescription",
+          "allowSellingWhenOutOfStock",
+          "category",
+          "inStock",
+          "priceList"
+        ]
+      },
+      "Country": {
+        "type": "string",
+        "enum": [
+          "GB",
+          "IE"
+        ],
+        "description": "Delivery country (ISO 3166-1 alpha-2)"
+      },
+      "Currency": {
+        "type": "string",
+        "enum": [
+          "GBP",
+          "EUR"
+        ]
+      },
+      "Coupon": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "discountPercentage": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "expired": {
+            "type": "boolean"
+          },
+          "category": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProductCategory"
+              }
+            ],
+            "nullable": true,
+            "description": "Discounted category; null = every product"
+          }
+        },
+        "required": [
+          "code",
+          "discountPercentage",
+          "expired",
+          "category"
+        ]
+      },
+      "Customer": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "deliveryCountry": {
+            "$ref": "#/components/schemas/Country"
+          },
+          "orderCurrency": {
+            "$ref": "#/components/schemas/Currency"
+          },
+          "coupons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Coupon"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "email",
+          "deliveryCountry",
+          "orderCurrency",
+          "coupons"
+        ]
+      },
+      "ErrorCode": {
+        "type": "string",
+        "enum": [
+          "VALIDATION_FAILED",
+          "NOT_FOUND",
+          "CUSTOMER_NOT_FOUND",
+          "PRODUCT_NOT_FOUND",
+          "ORDER_NOT_FOUND",
+          "PRODUCT_NOT_SOLD_IN_CURRENCY",
+          "INSUFFICIENT_STOCK",
+          "COUPON_NOT_FOUND",
+          "COUPON_EXPIRED",
+          "COUPON_NOT_APPLICABLE",
+          "IDEMPOTENCY_KEY_REUSED",
+          "INVALID_STATUS_TRANSITION",
+          "ORDER_EXPIRED",
+          "INTERNAL_ERROR"
+        ],
+        "description": "Stable machine-readable error code"
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "message": {
+            "type": "string",
+            "description": "Human-readable explanation"
+          },
+          "details": {
+            "description": "Extra context, e.g. validation issues",
+            "type": "object",
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ]
+      },
+      "OrderSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "number": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "totalMinor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "customerEmail": {
+            "type": "string"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/OrderStatus"
+          },
+          "paymentStatus": {
+            "$ref": "#/components/schemas/PaymentStatus"
+          },
+          "currency": {
+            "$ref": "#/components/schemas/Currency"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ISO 8601 timestamp (UTC)"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ISO 8601 timestamp (UTC)"
+          },
+          "itemCount": {
+            "type": "integer",
+            "exclusiveMinimum": true,
+            "maximum": 9007199254740991,
+            "description": "Total quantity across lines",
+            "minimum": 0
+          },
+          "lastPaymentOutcome": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PaymentAttemptOutcome"
+              }
+            ],
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "totalMinor",
+          "customerEmail",
+          "reference",
+          "status",
+          "paymentStatus",
+          "currency",
+          "createdAt",
+          "expiresAt",
+          "itemCount",
+          "lastPaymentOutcome"
+        ]
+      },
+      "OrderStatus": {
+        "type": "string",
+        "enum": [
+          "awaiting_payment",
+          "confirmed",
+          "cancelled",
+          "refunded"
+        ]
+      },
+      "PaymentStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "paid",
+          "expired",
+          "refund_pending",
+          "refunded"
+        ]
+      },
+      "PaymentAttemptOutcome": {
+        "type": "string",
+        "enum": [
+          "succeeded",
+          "failed"
+        ]
+      },
+      "OrderList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderSummary"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "pageSize": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "total": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "total"
+        ]
+      },
+      "AppliedCoupon": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "discountPercentage": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "category": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProductCategory"
+              }
+            ],
+            "nullable": true,
+            "description": "Discounted category; null = every line"
+          }
+        },
+        "required": [
+          "code",
+          "discountPercentage",
+          "category"
+        ]
+      },
+      "OrderLine": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string"
+          },
+          "productName": {
+            "type": "string"
+          },
+          "unitPriceMinor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "subtotalMinor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "discountMinor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "vatMinor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "totalMinor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "productCategory": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProductCategory"
+              }
+            ],
+            "nullable": true
+          }
+        },
+        "required": [
+          "productId",
+          "productName",
+          "unitPriceMinor",
+          "quantity",
+          "subtotalMinor",
+          "discountMinor",
+          "vatMinor",
+          "totalMinor",
+          "productCategory"
+        ]
+      },
+      "OrderCustomer": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "email"
+        ]
+      },
+      "OrderAction": {
+        "type": "string",
+        "enum": [
+          "pay",
+          "refund"
+        ]
+      },
+      "PaymentAttemptSummary": {
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "$ref": "#/components/schemas/PaymentAttemptOutcome"
+          },
+          "failureReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ISO 8601 timestamp (UTC)"
+          }
+        },
+        "required": [
+          "outcome",
+          "failureReason",
+          "createdAt"
+        ]
+      },
+      "NotificationStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "sent",
+          "failed"
+        ]
+      },
+      "RefundSummary": {
+        "type": "object",
+        "properties": {
+          "amountMinor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "status": {
+            "$ref": "#/components/schemas/RefundStatus"
+          },
+          "requestedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ISO 8601 timestamp (UTC)"
+          },
+          "processedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ISO 8601 timestamp (UTC)",
+            "nullable": true
+          }
+        },
+        "required": [
+          "amountMinor",
+          "status",
+          "requestedAt",
+          "processedAt"
+        ]
+      },
+      "RefundStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "succeeded",
+          "failed"
+        ]
+      },
+      "OrderEvent": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "$ref": "#/components/schemas/OrderEventType"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ISO 8601 timestamp (UTC)"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "at",
+          "message"
+        ]
+      },
+      "OrderEventType": {
+        "type": "string",
+        "enum": [
+          "order_placed",
+          "payment_failed",
+          "payment_succeeded",
+          "order_expired",
+          "email_sent",
+          "email_failed",
+          "refund_requested",
+          "refund_completed",
+          "refund_failed"
+        ]
+      },
+      "Order": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "number": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "vatRateBps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "subtotalMinor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "discountMinor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "vatMinor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "totalMinor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "reference": {
+            "type": "string",
+            "description": "Display reference, e.g. ORD-1001"
+          },
+          "status": {
+            "$ref": "#/components/schemas/OrderStatus"
+          },
+          "paymentStatus": {
+            "$ref": "#/components/schemas/PaymentStatus"
+          },
+          "currency": {
+            "$ref": "#/components/schemas/Currency"
+          },
+          "deliveryCountry": {
+            "$ref": "#/components/schemas/Country"
+          },
+          "netMinor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ISO 8601 timestamp (UTC)"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Payment deadline; the order expires if unpaid by then"
+          },
+          "paidAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ISO 8601 timestamp (UTC)",
+            "nullable": true
+          },
+          "expiredAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ISO 8601 timestamp (UTC)",
+            "nullable": true
+          },
+          "refundedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ISO 8601 timestamp (UTC)",
+            "nullable": true
+          },
+          "coupon": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AppliedCoupon"
+              }
+            ],
+            "nullable": true
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderLine"
+            }
+          },
+          "customer": {
+            "$ref": "#/components/schemas/OrderCustomer"
+          },
+          "allowedActions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderAction"
+            },
+            "description": "What the customer can do now; render actions from this, not from statuses"
+          },
+          "lastPaymentAttempt": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PaymentAttemptSummary"
+              }
+            ],
+            "nullable": true,
+            "description": "Most recent attempt; a failed attempt keeps the order payable"
+          },
+          "emailStatus": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/NotificationStatus"
+              }
+            ],
+            "nullable": true,
+            "description": "Confirmation email delivery state, once the order is paid"
+          },
+          "refund": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RefundSummary"
+              }
+            ],
+            "nullable": true
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderEvent"
+            },
+            "description": "Activity timeline, newest first"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "vatRateBps",
+          "subtotalMinor",
+          "discountMinor",
+          "vatMinor",
+          "totalMinor",
+          "reference",
+          "status",
+          "paymentStatus",
+          "currency",
+          "deliveryCountry",
+          "netMinor",
+          "createdAt",
+          "expiresAt",
+          "paidAt",
+          "expiredAt",
+          "refundedAt",
+          "coupon",
+          "lines",
+          "customer",
+          "allowedActions",
+          "lastPaymentAttempt",
+          "emailStatus",
+          "refund",
+          "events"
+        ]
+      },
+      "OrderItem": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 99
+          }
+        },
+        "required": [
+          "productId",
+          "quantity"
+        ]
+      },
+      "OrderRequest": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "description": "Customer email (trimmed, case-insensitive)",
+            "type": "string"
+          },
+          "items": {
+            "minItems": 1,
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderItem"
+            },
+            "description": "Duplicate productIds are merged"
+          },
+          "couponCode": {
+            "description": "One of the customer’s coupons (case-insensitive)",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "email",
+          "items"
+        ]
+      },
+      "QuoteLine": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string"
+          },
+          "productName": {
+            "type": "string"
+          },
+          "unitPriceMinor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "subtotalMinor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "discountMinor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "vatMinor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "totalMinor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "productCategory": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProductCategory"
+              }
+            ],
+            "nullable": true
+          },
+          "discounted": {
+            "type": "boolean",
+            "description": "Whether the applied coupon discounts this line"
+          }
+        },
+        "required": [
+          "productId",
+          "productName",
+          "unitPriceMinor",
+          "quantity",
+          "subtotalMinor",
+          "discountMinor",
+          "vatMinor",
+          "totalMinor",
+          "productCategory",
+          "discounted"
+        ]
+      },
+      "Quote": {
+        "type": "object",
+        "properties": {
+          "vatRateBps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "subtotalMinor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "discountMinor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "vatMinor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "totalMinor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "currency": {
+            "$ref": "#/components/schemas/Currency"
+          },
+          "deliveryCountry": {
+            "$ref": "#/components/schemas/Country"
+          },
+          "coupon": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AppliedCoupon"
+              }
+            ],
+            "nullable": true
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuoteLine"
+            }
+          },
+          "netMinor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Subtotal minus discount: the amount VAT is charged on"
+          }
+        },
+        "required": [
+          "vatRateBps",
+          "subtotalMinor",
+          "discountMinor",
+          "vatMinor",
+          "totalMinor",
+          "currency",
+          "deliveryCountry",
+          "coupon",
+          "lines",
+          "netMinor"
+        ]
+      },
+      "PaymentRequest": {
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "description": "Simulated provider result",
+            "$ref": "#/components/schemas/PaymentAttemptOutcome"
+          }
+        },
+        "required": [
+          "outcome"
+        ]
+      },
+      "PaymentAttempt": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "amountMinor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/PaymentAttemptOutcome"
+          },
+          "currency": {
+            "$ref": "#/components/schemas/Currency"
+          },
+          "failureReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ISO 8601 timestamp (UTC)"
+          }
+        },
+        "required": [
+          "id",
+          "amountMinor",
+          "outcome",
+          "currency",
+          "failureReason",
+          "createdAt"
+        ]
+      },
+      "PaymentResult": {
+        "type": "object",
+        "properties": {
+          "attempt": {
+            "$ref": "#/components/schemas/PaymentAttempt"
+          },
+          "order": {
+            "$ref": "#/components/schemas/Order"
+          }
+        },
+        "required": [
+          "attempt",
+          "order"
+        ]
+      },
+      "Refund": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "amountMinor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "status": {
+            "$ref": "#/components/schemas/RefundStatus"
+          },
+          "currency": {
+            "$ref": "#/components/schemas/Currency"
+          },
+          "failureReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "requestedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ISO 8601 timestamp (UTC)"
+          },
+          "processedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ISO 8601 timestamp (UTC)",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "amountMinor",
+          "status",
+          "currency",
+          "failureReason",
+          "requestedAt",
+          "processedAt"
+        ]
+      },
+      "RefundResult": {
+        "type": "object",
+        "properties": {
+          "refund": {
+            "$ref": "#/components/schemas/Refund"
+          },
+          "order": {
+            "$ref": "#/components/schemas/Order"
+          }
+        },
+        "required": [
+          "refund",
+          "order"
+        ]
+      }
+    }
+  }
+}

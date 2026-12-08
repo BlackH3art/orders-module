@@ -1,25 +1,36 @@
-import { Controller, Get, Query } from '@nestjs/common';
+import { Controller, Get, HttpStatus, Query } from '@nestjs/common';
+import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+
 import { CustomersService } from '@app/orders';
-import { ZodValidationPipe } from '../../pipes/zod-validation.pipe';
+
 import {
+  CustomerLookupQueryDto,
   CustomerLookupQuerySchema,
+  CustomerResponseDto,
   toCustomerResponse,
-  type CustomerLookupQuery,
   type CustomerResponse,
 } from './customers.dto.schema';
 
+import { ApiErrorResponses } from '../../decorators/api-error-responses.decorator';
+import { ZodValidationPipe } from '../../pipes/zod-validation.pipe';
+
+@ApiTags('customers')
 @Controller('customers')
 export class CustomersController {
   constructor(private readonly customers: CustomersService) {}
 
-  /**
-   * GET /api/customers/lookup?email= — identifies the customer placing an order
-   * (there is no auth) and returns their delivery country, currency and coupons.
-   */
   @Get('lookup')
+  @ApiOperation({
+    operationId: 'lookupCustomer',
+    summary: 'Identify the customer by email (no auth)',
+    description:
+      'Returns delivery country, order currency and discount coupons.',
+  })
+  @ApiOkResponse({ type: CustomerResponseDto })
+  @ApiErrorResponses(HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND)
   async lookup(
     @Query(new ZodValidationPipe(CustomerLookupQuerySchema))
-    query: CustomerLookupQuery,
+    query: CustomerLookupQueryDto,
   ): Promise<CustomerResponse> {
     return toCustomerResponse(await this.customers.getByEmail(query.email));
   }
