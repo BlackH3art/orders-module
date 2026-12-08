@@ -101,3 +101,9 @@ export interface OrderPage {
   items: OrderSummary[];
   total: number;
 }
+
+/** An order the expiry job moved to expired/cancelled. */
+export interface ExpiredOrder {
+  id: string;
+  number: number;
+}
