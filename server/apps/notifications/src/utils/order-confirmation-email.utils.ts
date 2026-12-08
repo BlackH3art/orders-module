@@ -13,7 +13,7 @@ export function buildOrderConfirmationEmail(order: OrderDetails): MailMessage {
 
   const lines = order.lines.map(
     (line) =>
-      `- ${line.quantity} × ${line.productName} (${money(line.unitPriceMinor)} each): ${money(line.totalMinor)}`,
+      `- ${line.quantity} × ${line.productName} (${money(line.unitPriceMinor)} each): ${money(line.subtotalMinor)}`,
   );
 
   const discount = order.couponCode
@@ -27,7 +27,7 @@ export function buildOrderConfirmationEmail(order: OrderDetails): MailMessage {
     '',
     `Thank you for your order ${reference}. We have received your payment.`,
     '',
-    'Items (prices incl. VAT):',
+    'Items (prices excl. VAT):',
     ...lines,
     '',
     `Subtotal (excl. VAT): ${money(order.subtotalMinor)}`,
