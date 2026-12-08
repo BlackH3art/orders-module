@@ -4,6 +4,7 @@ import { DatabaseModule, SeedModule } from '@app/database';
 import { OrdersModule } from '@app/orders';
 import { PaymentsModule } from '@app/payments';
 import { HealthController } from './health/health.controller';
+import { ProductsController } from './products/products.controller';
 
 @Module({
   imports: [
@@ -13,6 +14,6 @@ import { HealthController } from './health/health.controller';
     OrdersModule,
     PaymentsModule,
   ],
-  controllers: [HealthController],
+  controllers: [HealthController, ProductsController],
 })
 export class AppModule {}
