@@ -12,6 +12,8 @@ The customer-facing UI for the Orders module. There is no auth; the customer ide
 - **Order details**: snapshot lines, discount, VAT, total, order status and payment status, payment attempts, a countdown to `expiresAt` while payment is pending, and the **actions available in the current status**: "Simulate successful payment" and "Simulate failed payment" while pending, "Request refund" when paid.
 
 ## Client rules
+- Visual reference: `../.doc/frontend-design-handoff/DESIGN.md` and its prototype. Follow its look, screens and flows, but this file, `../CLAUDE.md` and the server contract take precedence (folder structure, shadcn `b27GcrRo` preset with Base UI, semantic tokens, status model).
+- Server state goes through **TanStack Query** (planned; not installed yet). Use it for polling non-terminal orders, too.
 - **The server is the source of truth for money and status.** Never compute prices, VAT, discounts or totals client-side. Only display them. Format minor units with `Intl.NumberFormat` using the order's currency (`amountMinor / 100`).
 - Decide which actions to show from the status returned by the API. The server still enforces every transition. Handle `409`-style conflicts, such as paying an order that just expired, by refetching and showing the new state.
 - Expiry and refund completion happen in the background on the server, so **poll** order details while the order is in a non-terminal state (`pending`, `refund_pending`). The countdown is cosmetic; when it hits zero, refetch rather than assuming the order expired.

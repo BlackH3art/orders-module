@@ -8,7 +8,7 @@ Guiding principle: **prefer a simple, well-justified solution over complexity.**
 
 - `client/`: React SPA (see `client/CLAUDE.md`)
 - `server/`: NestJS backend (see `server/CLAUDE.md`)
-- `.doc/`: original requirements document (read-only)
+- `.doc/`: original requirements document and `frontend-design-handoff/` (read-only). The design handoff (`DESIGN.md` + clickable prototype) is a **visual reference only**: where it conflicts with decisions in this repo (API contract, status model, folder structure, shadcn preset, tokens), the repo wins.
 - `docker-compose.yml`, `.env.stage`, `.env.prod`, `package.json` (root): environment orchestration only (see below)
 
 ## Environments
@@ -24,7 +24,7 @@ Guiding principle: **prefer a simple, well-justified solution over complexity.**
 - Server runtime config: `server/.env.<APP_ENV>` (`.env.dev` for local runs, read by `@nestjs/config`; `.env.stage` / `.env.prod` injected by compose `env_file`, and also supplying the `POSTGRES_*` credentials to that environment's Postgres). **No `.env*` file is ever committed**: all of them (root, `client/`, `server/`) are gitignored; only `*.example` templates may be committed. `npm run prod` refuses to start without `server/.env.prod` (copy it from `server/.env.prod.example`).
 - Client config: Vite modes `dev` / `stage` / `prod` (named after the environments, passed with `--mode`) → `client/.env.dev|.stage|.prod` (`VITE_APP_ENV`, `VITE_API_URL`), baked in at build time. The client always calls a same-origin `/api`: in dev the Vite proxy forwards to `localhost:3000`, in stage/prod nginx forwards to the `api` container. The server uses the global prefix `api`.
 
-Out of scope: registration, authentication, access management, customer management and product management. Customers and products are **seed data** only. There is no login; the customer identifies themselves by email.
+Out of scope: registration, authentication, access management, customer management and product management. Customers and products are **seed data** only (seeded automatically in dev and stage; see `server/CLAUDE.md`). There is no login; the customer identifies themselves by email.
 
 ## Existing data (seed), which encodes business rules
 **Customer**: `id`, `name`, `email`, `deliveryCountry: 'GB' | 'IE'`, `orderCurrency: 'GBP' | 'EUR'`, `completedOrdersCount`, `abandonedOrdersCount`, `discountCoupons: DiscountCoupon[]`
