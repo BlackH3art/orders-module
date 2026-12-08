@@ -7,6 +7,7 @@
   "license": "UNLICENSED",
   "scripts": {
     "build": "prisma generate && nest build api && nest build worker && nest build notifications",
+    "openapi": "ts-node -r tsconfig-paths/register --transpile-only apps/api/src/scripts/generate-openapi.ts",
     "format": "prettier --write \"apps/**/*.ts\" \"libs/**/*.ts\"",
     "lint": "eslint \"{apps,libs}/**/*.ts\" --fix",
     "db:generate": "prisma generate",
