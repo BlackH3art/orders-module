@@ -3,6 +3,7 @@ import { AppConfigModule } from '@app/config';
 import { DatabaseModule, SeedModule } from '@app/database';
 import { OrdersModule } from '@app/orders';
 import { PaymentsModule } from '@app/payments';
+import { CustomersController } from './customers/customers.controller';
 import { HealthController } from './health/health.controller';
 import { ProductsController } from './products/products.controller';
 
@@ -14,6 +15,6 @@ import { ProductsController } from './products/products.controller';
     OrdersModule,
     PaymentsModule,
   ],
-  controllers: [HealthController, ProductsController],
+  controllers: [HealthController, ProductsController, CustomersController],
 })
 export class AppModule {}
