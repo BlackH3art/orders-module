@@ -9,16 +9,16 @@
     "build": "nest build api && nest build worker && nest build notifications",
     "format": "prettier --write \"apps/**/*.ts\" \"libs/**/*.ts\"",
     "lint": "eslint \"{apps,libs}/**/*.ts\" --fix",
+    "dev": "npm run infra:test:up && concurrently -k -n api,worker,notif -c blue,magenta,green \"npm:start:api\" \"npm:start:worker\" \"npm:start:notifications\"",
     "start:api": "nest start api --watch",
     "start:worker": "nest start worker --watch",
     "start:notifications": "nest start notifications --watch",
-    "start:dev": "nest start api --watch",
     "start:debug": "nest start api --debug --watch",
     "start:prod:api": "node dist/apps/api/main",
     "start:prod:worker": "node dist/apps/worker/main",
     "start:prod:notifications": "node dist/apps/notifications/main",
-    "infra:up": "docker compose up -d",
-    "infra:down": "docker compose down",
+    "infra:test:up": "npm --prefix .. run infra:test:up",
+    "infra:test:down": "npm --prefix .. run infra:test:down",
     "test": "jest",
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",
@@ -27,8 +27,11 @@
   },
   "dependencies": {
     "@nestjs/common": "^11.0.1",
+    "@nestjs/config": "^4.0.4",
     "@nestjs/core": "^11.0.1",
     "@nestjs/platform-express": "^11.0.1",
+    "class-transformer": "^0.5.1",
+    "class-validator": "^0.15.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1"
   },
@@ -42,6 +45,7 @@
     "@types/jest": "^30.0.0",
     "@types/node": "^24.0.0",
     "@types/supertest": "^7.0.0",
+    "concurrently": "^10.1.0",
     "eslint": "^9.18.0",
     "eslint-config-prettier": "^10.0.1",
     "eslint-plugin-prettier": "^5.2.2",
@@ -78,6 +82,7 @@
       "<rootDir>/libs/"
     ],
     "moduleNameMapper": {
+      "^@app/config(|/.*)$": "<rootDir>/libs/config/src/$1",
       "^@app/database(|/.*)$": "<rootDir>/libs/database/src/$1",
       "^@app/orders(|/.*)$": "<rootDir>/libs/orders/src/$1",
       "^@app/payments(|/.*)$": "<rootDir>/libs/payments/src/$1"

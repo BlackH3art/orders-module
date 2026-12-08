@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project state
 This is the `server` half of the Orders module. Business context, requirements, working assumptions and the status model are in `../CLAUDE.md`; read that first. The client is in `../client`.
 
-NestJS 11 in **monorepo mode**. Everything is still a skeleton: the apps boot and the libs are wired in, but there's no domain code yet. `docker-compose.yml` provides Postgres and Redis. No ORM, queue library or `@nestjs/config` is installed yet. Builds use webpack (Nest monorepo default) into `dist/apps/<app>/main.js`. Generate new libs with `nest g library <name>`. It prompts for a prefix (`@app`); non-interactively, run the schematic directly: `node node_modules/@angular-devkit/schematics-cli/bin/schematics.js @nestjs/schematics:library --name=<name> --prefix=@app --no-dry-run`. Add the new alias to each `apps/*/test/jest-e2e.json` `moduleNameMapper`.
+NestJS 11 in **monorepo mode**. Everything is still a skeleton: the apps boot and the libs are wired in, but there's no domain code yet. Environments (dev/stage/prod) and the root `docker-compose.yml` are described in `../CLAUDE.md`. Config is loaded and validated by `libs/config` (`@app/config`, imported by every app). No ORM or queue library is installed yet. Builds use webpack (Nest monorepo default) into `dist/apps/<app>/main.js`. Generate new libs with `nest g library <name>`. It prompts for a prefix (`@app`); non-interactively, run the schematic directly: `node node_modules/@angular-devkit/schematics-cli/bin/schematics.js @nestjs/schematics:library --name=<name> --prefix=@app --no-dry-run`. Add the new alias to each `apps/*/test/jest-e2e.json` `moduleNameMapper`.
 
 ## Architecture decision
 **A modular monolith: domain modules in `libs/`, deployed as three processes by workload. Not per-domain microservices.**
@@ -49,8 +49,10 @@ Add later as needed: `libs/queue` (queue names, typed job payloads, BullMQ confi
 - Use fake timers or an injectable clock for expiry; don't sleep for 10 minutes.
 
 ## Commands
-- `npm run infra:up` / `npm run infra:down`: start or stop Postgres 17 and Redis 7.4 (`docker compose`; ports and credentials come from `.env`, see `.env.example`). Redis runs with AOF and `maxmemory-policy noeviction`, as BullMQ requires.
-- `npm run start:api` (alias `start:dev`), `npm run start:worker` and `npm run start:notifications`: run each app in watch mode, one terminal each. The API listens on `PORT` (default 3000).
+- `npm run dev`: starts the test infra, then all three apps in watch mode (`concurrently`) against `.env.dev`.
+- `npm run start:api` / `start:worker` / `start:notifications`: one app in watch mode. The API listens on `PORT` (default 3000) under the global prefix `/api`.
+- `npm run infra:test:up` / `infra:test:down`: test Postgres 17 + Redis 7.4 (delegates to the root scripts). Redis runs with AOF and `maxmemory-policy noeviction`, as BullMQ requires.
+- `Dockerfile`: one image containing all three apps; compose picks the app with `command: node dist/apps/<app>/main`.
 - `npm run build`: builds all three apps. `npm run start:prod:<app>` runs a build.
 - `npm run lint` (ESLint 9 + Prettier, `--fix`, over `apps` and `libs`), `npm run format`
 - `npm test` (Jest unit tests, `*.spec.ts` under `apps/`), `npm run test:e2e` (each app's `test/jest-e2e.json`), `npm run test:cov`
@@ -60,4 +62,5 @@ Add later as needed: `libs/queue` (queue names, typed job payloads, BullMQ confi
 - Prettier: single quotes, trailing commas. ESLint uses `recommendedTypeChecked`, and floating promises are flagged, so `await` or explicitly `void` them.
 - Domain logic (pricing, eligibility, transitions) goes in plain, framework-free functions and classes in `libs/orders`, so it can be unit-tested without Nest. Controllers and processors stay thin.
 - Money is always integer minor units with an explicit currency. Never use floats for amounts.
-- Config comes from env vars via `@nestjs/config` (`DATABASE_URL`, `REDIS_URL`, `PAYMENT_EXPIRY_MINUTES=10`, `EMAIL_FAILURE_RATE`). Keep a `.env.example`.
+- Config: every variable is declared and validated in `libs/config/src/env.validation.ts` (`EnvironmentVariables`); the app fails fast on invalid config. Read it with `ConfigService<EnvironmentVariables, true>` and `{ infer: true }`, never `process.env`. When adding a variable, update the class, `.env.dev`, `.env.stage` and `.env.prod.example`.
+- Keep `@nestjs/config` on **4.x**: 12.x is ESM-only and breaks Jest (`ts-jest`, CommonJS).
