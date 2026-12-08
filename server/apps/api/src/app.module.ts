@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AppConfigModule } from '@app/config';
 import { DatabaseModule, SeedModule } from '@app/database';
+import { QueueModule } from '@app/queue';
 import { CustomersModule } from './modules/customers/customers.module';
 import { HealthModule } from './modules/health/health.module';
 import { OrdersModule } from './modules/orders/orders.module';
@@ -12,6 +13,7 @@ import { RefundsModule } from './modules/refunds/refunds.module';
   imports: [
     AppConfigModule,
     DatabaseModule,
+    QueueModule,
     SeedModule,
     HealthModule,
     ProductsModule,

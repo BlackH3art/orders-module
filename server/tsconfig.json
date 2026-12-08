@@ -57,6 +57,12 @@
       ],
       "@app/payments/*": [
         "libs/payments/src/*"
+      ],
+      "@app/queue": [
+        "libs/queue/src"
+      ],
+      "@app/queue/*": [
+        "libs/queue/src/*"
       ]
     }
   }

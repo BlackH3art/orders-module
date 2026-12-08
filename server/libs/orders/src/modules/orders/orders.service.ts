@@ -1,12 +1,14 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
 import { DomainError, ErrorCode } from '@app/common';
 import type { EnvironmentVariables } from '@app/config';
 import { isUniqueViolation, Prisma, PrismaService } from '@app/database';
+import { QueueService } from '@app/queue';
 
 import type {
   CreateOrderResult,
+  OrderReference,
   ListOrdersFilter,
   OrderDetails,
   OrderPage,
@@ -28,10 +30,13 @@ import { CustomersService } from '../customers/customers.service';
 
 @Injectable()
 export class OrdersService {
+  private readonly logger = new Logger(OrdersService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly customers: CustomersService,
     private readonly config: ConfigService<EnvironmentVariables, true>,
+    private readonly queue: QueueService,
   ) {}
 
   async quote(request: OrderRequest): Promise<Quote> {
@@ -152,6 +157,8 @@ export class OrdersService {
         });
       });
 
+      await this.scheduleExpiry(order.id, order.expiresAt);
+
       return { order, created: true };
     } catch (error) {
       if (idempotencyKey && isUniqueViolation(error)) {
@@ -202,6 +209,67 @@ export class OrdersService {
   }
 
   /**
+   * pending → expired (order cancelled) once the payment deadline has passed: releases the
+   * reserved stock and counts the abandoned order, in one transaction. The guarded update
+   * makes it safe against a concurrent payment and against running twice.
+   *
+   * @returns the expired order, or null when there was nothing to expire
+   */
+  async expire(
+    orderId: string,
+    now = new Date(),
+  ): Promise<OrderReference | null> {
+    return this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.order.updateMany({
+        where: {
+          id: orderId,
+          paymentStatus: 'pending',
+          expiresAt: { lte: now },
+        },
+        data: { status: 'cancelled', paymentStatus: 'expired', expiredAt: now },
+      });
+
+      if (count === 0) return null;
+
+      const order = await tx.order.findUniqueOrThrow({
+        where: { id: orderId },
+        select: {
+          id: true,
+          number: true,
+          customerId: true,
+          lines: {
+            select: { productId: true, quantity: true },
+            orderBy: { productId: 'asc' },
+          },
+        },
+      });
+
+      for (const line of order.lines) {
+        await tx.product.updateMany({
+          where: { id: line.productId },
+          data: { inStock: { increment: line.quantity } },
+        });
+      }
+
+      await this.customers.recordAbandonedOrder(tx, order.customerId);
+
+      return { id: order.id, number: order.number };
+    });
+  }
+
+  /** Pending orders past their deadline, oldest first (for the expiry sweep). */
+  async findOverdueIds(now: Date, limit: number): Promise<string[]> {
+    const orders = await this.prisma.order.findMany({
+      where: { paymentStatus: 'pending', expiresAt: { lte: now } },
+      select: { id: true },
+      orderBy: { expiresAt: 'asc' },
+      take: limit,
+    });
+
+    return orders.map((order) => order.id);
+  }
+
+  /**
    * pending → paid, inside the caller's transaction. The guarded update loses safely to a
    * concurrent payment or expiry. Also counts the completed order and writes the
    * `order_paid` outbox event, so the confirmation email is sent after commit.
@@ -249,6 +317,39 @@ export class OrdersService {
     if (count === 0) {
       assertRefundable(await this.currentState(tx, orderId));
       throw this.concurrentChange(orderId);
+    }
+  }
+
+  /** refund_pending → refunded, inside the caller's transaction (refund processing). */
+  async completeRefund(
+    tx: Prisma.TransactionClient,
+    orderId: string,
+    refundedAt: Date,
+  ): Promise<OrderReference> {
+    const { count } = await tx.order.updateMany({
+      where: { id: orderId, paymentStatus: 'refund_pending' },
+      data: { status: 'refunded', paymentStatus: 'refunded', refundedAt },
+    });
+
+    if (count === 0) throw this.concurrentChange(orderId);
+
+    return tx.order.findUniqueOrThrow({
+      where: { id: orderId },
+      select: { id: true, number: true },
+    });
+  }
+
+  /** A failure only delays expiry: the worker's sweep expires overdue orders anyway. */
+  private async scheduleExpiry(
+    orderId: string,
+    expiresAt: Date,
+  ): Promise<void> {
+    try {
+      await this.queue.scheduleOrderExpiry(orderId, expiresAt);
+    } catch (error) {
+      this.logger.warn(
+        `Could not schedule expiry of order ${orderId}; the sweep will expire it: ${String(error)}`,
+      );
     }
   }
 

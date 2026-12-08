@@ -101,3 +101,9 @@ export interface OrderPage {
   items: OrderSummary[];
   total: number;
 }
+
+/** Identifies an order a background job changed (for logs). */
+export interface OrderReference {
+  id: string;
+  number: number;
+}

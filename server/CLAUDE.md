@@ -1,7 +1,7 @@
 # CLAUDE.md
 The `server` half of the Orders module. Business rules, assumptions, status model and environments are in `../CLAUDE.md`; read it first.
 
-NestJS 11 **monorepo** (webpack builds to `dist/apps/<app>/main.js`). Config is validated by `@app/config`; every app imports `AppConfigModule` and `DatabaseModule` (both global). No queue library is installed yet.
+NestJS 11 **monorepo** (webpack builds to `dist/apps/<app>/main.js`). Config is validated by `@app/config`; every app imports `AppConfigModule`, `DatabaseModule` and `QueueModule` (all global).
 
 ## Folder structure in `src/` of every app and lib
 Create a folder only when it has content.
@@ -28,6 +28,7 @@ Only an app's root module (`app.module.ts`, `worker.module.ts`, …) and `main.t
 - `<name>.service.ts` + `.spec.ts`: `nest g s modules/<name> --project <project>`
 - `<name>.controller.ts` + `.spec.ts`: `nest g co modules/<name> --project <project>` (apps only)
 - `<name>.dto.schema.ts`: zod request/response schemas and `to<X>Response` mappers (apps only)
+- `<name>.processor.ts`: BullMQ processor (`@Processor(QueueName.X)`, extends `WorkerHost`) that delegates to services; registers its repeatable sweep in `onApplicationBootstrap` (worker/notifications only)
 - `<name>.types.ts`: types used by the module
 
 `--project` is required: the path is relative to that project's `src/`, so `nest g s ./src/modules/<name>` from the server root does nothing. API feature modules share names with the lib modules they wrap, so import those aliased: `import { OrdersModule as OrdersDomainModule } from '@app/orders'`.
@@ -40,8 +41,8 @@ A **modular monolith**: domain logic in `libs/`, deployed as three processes spl
 | App | Responsibility |
 |---|---|
 | `apps/api` | The only HTTP app. Thin controllers: validate, call lib services, map responses |
-| `apps/worker` | Background jobs, no HTTP: payment expiry and the reconciliation sweep, refund processing, outbox → email-queue relay |
-| `apps/notifications` | Email queue consumer, no HTTP: sends confirmation emails with retries; never writes order or payment state |
+| `apps/worker` | Background jobs, no HTTP: `payment-expiry`, `outbox-relay`, `refund-processing` modules (one BullMQ processor each, with its repeatable sweep) |
+| `apps/notifications` | Email queue consumer, no HTTP: `order-confirmation` (processor + service) and `mail` (simulated provider). Writes only `Notification`; reads orders through `OrdersService` |
 
 | Lib | Owns |
 |---|---|
@@ -49,6 +50,7 @@ A **modular monolith**: domain logic in `libs/`, deployed as three processes spl
 | `@app/config` | env schema (`configs/env.validation.ts`), `AppConfigModule` |
 | `@app/database` | Prisma schema and migrations, `PrismaService`, generated client and zod schemas, `SeedModule` |
 | `@app/orders` | `CustomersModule`, `ProductsModule`, `OrdersModule`; pricing and order-state utils |
+| `@app/queue` | BullMQ connection and queues (`QueueModule`), queue/job name enums, job options and intervals (`constants/`), typed producers (`QueueService`) |
 | `@app/payments` | `PaymentsModule` (simulated payment attempts), `RefundsModule` (refund requests); state changes on orders go through `OrdersService` (`confirmPayment`, `markRefundPending`) inside the caller's transaction |
 
 A module touches only its own tables; cross-module work goes through the other module's exported service. When one operation must be atomic across modules, the caller owns the transaction and passes it down.
@@ -62,12 +64,13 @@ A module touches only its own tables; cross-module work goes through the other m
 - Seed: `SeedModule` (api only) seeds `data/seed.data.ts` on bootstrap in `dev`/`stage` when customers and products are empty, under `pg_advisory_xact_lock`. **prod is never seeded.**
 - Destructive commands (`migrate reset`, dropping data): ask first, naming the command and target DB; never against prod.
 
-## Requirements → design (not yet implemented items marked *)
-- **Expiry***: on order creation enqueue a delayed `payment-expiry` job (`jobId = orderId`). The worker runs a guarded update (`payment_status = 'pending' AND expires_at <= now()`), releases stock and bumps `abandonedOrdersCount`. A per-minute reconciliation sweep catches missed jobs. Payment is refused once `expires_at <= now()` regardless.
-- **Email***: the payment transaction writes an `OutboxEvent`; the worker relays it to the email queue; `notifications` retries with backoff and tracks state on `Notification`, never on the order. Jobs are idempotent.
-- **Refunds**: the endpoint moves `paid` → `refund_pending` and creates a pending `Refund`. *Processing: the worker picks up pending refunds, simulates the provider and sets `refunded`.
+## Requirements → design
+- **Expiry**: `OrdersService.create` schedules a delayed `expire-order` job for `expiresAt`. The worker runs `OrdersService.expire`: guarded `pending` → `expired` (order `cancelled`), stock released, `abandonedOrdersCount` + 1, in one transaction. A per-minute sweep expires overdue orders whose job was missed. Payment is refused once `expires_at <= now()` regardless.
+- **Email**: the payment transaction writes an `order_paid` `OutboxEvent`; the worker's relay (every 2s) publishes it to the email queue (at-least-once); `notifications` sends it through the simulated provider (`EMAIL_FAILURE_RATE`), retries 6× with exponential backoff, and tracks delivery on `Notification` (`failed` after the last attempt), never on the order. An already sent email is never sent again.
+- **Refunds**: the endpoint moves `paid` → `refund_pending`, creates a pending `Refund` and enqueues `process-refund` (3s simulated provider delay). The worker calls the simulated provider (`RefundProviderService`, fails at `REFUND_FAILURE_RATE`), then marks the refund `succeeded` and the order `refunded`. Provider failures are retried 5× with exponential backoff; after the last one the refund is `failed` and the order stays `refund_pending` (needs support). A sweep completes refunds whose job was missed.
 - **Concurrency**: no in-memory state in `api`; stock reserved with a guarded atomic decrement; every status change is a compare-and-set; order creation and payment accept `Idempotency-Key`.
-- Infra: Postgres is the system of record; Redis + BullMQ (`@nestjs/bullmq`) for queues, delays, retries and failed-job retention; mail is simulated with a configurable failure rate.
+- **Jobs**: carry only an order id and read current state from the DB; every handler is a guarded, idempotent update, so duplicate or concurrent runs are no-ops. Job ids are deterministic (`<job>-<orderId>`). Enqueuing never fails an HTTP request (2s timeout, logged): the sweeps catch up. Failed jobs stay in BullMQ's failed set (dead-letter).
+- Infra: Postgres is the system of record; Redis + BullMQ for queues, delays, retries and repeatable jobs (`upsertJobScheduler`, one run at a time across instances). Keep `@nestjs/bullmq` on 11.x (same major as Nest; 12.x is an ESM package); BullMQ 6 needs `ioredis` installed explicitly.
 
 ## API (prefix `/api`)
 | Endpoint | Purpose |

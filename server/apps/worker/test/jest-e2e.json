@@ -11,6 +11,7 @@
     "^@app/config(|/.*)$": "<rootDir>/../../../libs/config/src/$1",
     "^@app/database(|/.*)$": "<rootDir>/../../../libs/database/src/$1",
     "^@app/orders(|/.*)$": "<rootDir>/../../../libs/orders/src/$1",
-    "^@app/payments(|/.*)$": "<rootDir>/../../../libs/payments/src/$1"
+    "^@app/payments(|/.*)$": "<rootDir>/../../../libs/payments/src/$1",
+    "^@app/queue(|/.*)$": "<rootDir>/../../../libs/queue/src/$1"
   }
 }

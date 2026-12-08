@@ -1,15 +1,22 @@
 import { Module } from '@nestjs/common';
+
 import { AppConfigModule } from '@app/config';
 import { DatabaseModule } from '@app/database';
-import { OrdersModule } from '@app/orders';
+import { QueueModule } from '@app/queue';
 
-/**
- * Background-processing application (no HTTP server).
- * Queue processors (payment expiry, refunds, outbox relay) and scheduled jobs
- * (overdue-order reconciliation) are registered here.
- */
+import { OutboxRelayModule } from './modules/outbox-relay/outbox-relay.module';
+import { PaymentExpiryModule } from './modules/payment-expiry/payment-expiry.module';
+import { RefundProcessingModule } from './modules/refund-processing/refund-processing.module';
+
+/** Background processing (no HTTP server): queue processors and their repeatable sweeps. */
 @Module({
-  imports: [AppConfigModule, DatabaseModule, OrdersModule],
-  providers: [],
+  imports: [
+    AppConfigModule,
+    DatabaseModule,
+    QueueModule,
+    PaymentExpiryModule,
+    OutboxRelayModule,
+    RefundProcessingModule,
+  ],
 })
 export class WorkerModule {}
