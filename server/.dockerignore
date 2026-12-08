@@ -1,0 +1,8 @@
+node_modules
+dist
+coverage
+.env*
+!.env.prod.example
+**/*.spec.ts
+apps/*/test
+libs/database/src/generated

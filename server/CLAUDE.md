@@ -1,63 +1,113 @@
 # CLAUDE.md
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+The `server` half of the Orders module. Business rules, assumptions, status model and environments are in `../CLAUDE.md`; read it first.
 
-## Project state
-This is the `server` half of the Orders module. Business context, requirements, working assumptions and the status model are in `../CLAUDE.md`; read that first. The client is in `../client`.
+NestJS 11 **monorepo** (webpack builds to `dist/apps/<app>/main.js`). Config is validated by `@app/config`; every app imports `AppConfigModule`, `DatabaseModule` and `QueueModule` (all global).
 
-NestJS 11 in **monorepo mode**. Everything is still a skeleton: the apps boot and the libs are wired in, but there's no domain code yet. `docker-compose.yml` provides Postgres and Redis. No ORM, queue library or `@nestjs/config` is installed yet. Builds use webpack (Nest monorepo default) into `dist/apps/<app>/main.js`. Generate new libs with `nest g library <name>`. It prompts for a prefix (`@app`); non-interactively, run the schematic directly: `node node_modules/@angular-devkit/schematics-cli/bin/schematics.js @nestjs/schematics:library --name=<name> --prefix=@app --no-dry-run`. Add the new alias to each `apps/*/test/jest-e2e.json` `moduleNameMapper`.
+## Folder structure in `src/` of every app and lib
+Create a folder only when it has content.
+- `/configs`: configuration, including config required by external libraries (e.g. the env schema)
+- `/constants`: constant values (e.g. VAT rates, Prisma `include` shapes)
+- `/data`: seed data, mocks
+- `/decorators`: for decorator declaration
+- `/enums`: enums (as `const` objects plus a union type)
+- `/errors`: custom errors
+- `/utils`: pure reusable functions (pricing, order state)
+- `/helpers`: reusable functions that depend on external libraries
+- `/pipes`, `/interceptors`, `/filters`, `/decorators`: Nest pipes, interceptors, exception filters and decorators
+- `/schemas`: zod schemas shared between modules
+- `/modules`: Nest modules, one folder per module (see below)
+- `/settings`: internal app settings (e.g. `app.setup.ts`, the HTTP pipeline shared by `main.ts` and e2e tests)
+- `/scripts`: scripts
+- `/interfaces`: TypeScript interfaces shared between modules
+- `/types`: TypeScript types shared between modules
 
-## Architecture decision
-**A modular monolith: domain modules in `libs/`, deployed as three processes by workload. Not per-domain microservices.**
+Only an app's root module (`app.module.ts`, `worker.module.ts`, …) and `main.ts` live at `src/` root. A lib's `index.ts` is its public API; import libs only through `@app/<name>`.
 
-| App | Responsibility | Imports | Scales by |
-|---|---|---|---|
-| `apps/api` | The only HTTP app. Stateless REST controllers for the client (catalog, quotes, orders, payment simulation, refund requests). Thin: delegates to lib services and enqueues jobs. | `OrdersModule`, `PaymentsModule` | HTTP traffic |
-| `apps/worker` | Background processing, no HTTP: payment-expiry jobs, the overdue-order reconciliation sweep, refund processing, outbox → email-queue relay. | `OrdersModule` (+ `PaymentsModule` for refunds) | Queue depth |
-| `apps/notifications` | Pure queue consumer, no HTTP: sends order-confirmation emails through the mock sender, with retries and backoff; failed jobs are kept as a DLQ. Never writes order or payment state. | (database/queue libs only) | Email volume |
+## Module structure (`src/modules/<name>/`)
+- `<name>.module.ts`: `nest g mo modules/<name> --project <project>`
+- `<name>.service.ts` + `.spec.ts`: `nest g s modules/<name> --project <project>`
+- `<name>.controller.ts` + `.spec.ts`: `nest g co modules/<name> --project <project>` (apps only)
+- `<name>.dto.schema.ts`: zod request/response schemas and `to<X>Response` mappers (apps only)
+- `<name>.processor.ts`: BullMQ processor (`@Processor(QueueName.X)`, extends `WorkerHost`) that delegates to services; registers its repeatable sweep in `onApplicationBootstrap` (worker/notifications only)
+- `<name>.types.ts`: types used by the module
 
-| Lib (`@app/<name>`) | Owns |
+`--project` is required: the path is relative to that project's `src/`, so `nest g s ./src/modules/<name>` from the server root does nothing. API feature modules share names with the lib modules they wrap, so import those aliased: `import { OrdersModule as OrdersDomainModule } from '@app/orders'`.
+
+New lib: `node node_modules/@angular-devkit/schematics-cli/bin/schematics.js @nestjs/schematics:library --name=<name> --prefix=@app --no-dry-run` (`nest g library` prompts), then add the alias to each `apps/*/test/jest-e2e.json` `moduleNameMapper`.
+
+## Architecture
+A **modular monolith**: domain logic in `libs/`, deployed as three processes split by workload. Not microservices: payment, stock and order status must change in one DB transaction.
+
+| App | Responsibility |
 |---|---|
-| `libs/database` | DB client and module, schema, migrations, seed (customers, products) |
-| `libs/orders` | Orders domain: customer lookup, pricing, VAT, coupon eligibility, stock reservation, order/payment status transitions, expiry |
-| `libs/payments` | Simulated payment provider adapter (success/failure, refunds), payment attempts, idempotency keys |
+| `apps/api` | The only HTTP app. Thin controllers: validate, call lib services, map responses |
+| `apps/worker` | Background jobs, no HTTP: `payment-expiry`, `outbox-relay`, `refund-processing` modules (one BullMQ processor each, with its repeatable sweep) |
+| `apps/notifications` | Email queue consumer, no HTTP: `order-confirmation` (processor + service) and `mail` (simulated provider). Writes only `Notification`; reads orders through `OrdersService` |
 
-Add later as needed: `libs/queue` (queue names, typed job payloads, BullMQ config) and `libs/common` (config, errors, logging).
+| Lib | Owns |
+|---|---|
+| `@app/common` | `DomainError`, `ErrorCode`, `ErrorResponseBody` |
+| `@app/config` | env schema (`configs/env.validation.ts`), `AppConfigModule` |
+| `@app/database` | Prisma schema and migrations, `PrismaService`, generated client and zod schemas, `SeedModule` |
+| `@app/orders` | `CustomersModule`, `ProductsModule`, `OrdersModule`; pricing and order-state utils |
+| `@app/queue` | BullMQ connection and queues (`QueueModule`), queue/job name enums, job options and intervals (`constants/`), typed producers (`QueueService`) |
+| `@app/payments` | `PaymentsModule` (simulated payment attempts), `RefundsModule` (refund requests); state changes on orders go through `OrdersService` (`confirmPayment`, `markRefundPending`) inside the caller's transaction |
 
-**Module boundaries:** all modules share one Postgres database, but a module only touches **its own tables**. Cross-module work goes through the other module's exported service interface, never its tables or repositories. When a single operation must be atomic across modules (a successful payment updates the order, the stock and the outbox), the caller owns the transaction and passes it to the services it calls. This keeps each lib extractable into its own service later.
+A module touches only its own tables; cross-module work goes through the other module's exported service. When one operation must be atomic across modules, the caller owns the transaction and passes it down.
 
-**Why not separate microservices (or services sharing one DB):** the Orders module is a single bounded context, and payment, stock and order status must change **in one DB transaction**. Separate services with their own databases would need sagas, outboxes on every side and a "paid after expiry → auto-refund" flow. Separate processes sharing one database (a distributed monolith) add network hops and failure modes but still can't change or deploy independently. The process split is by **workload** (HTTP vs background jobs vs email), which covers the architecture constraints: independent scaling, work independent of requests, and survival across restarts. The README should name payments (once a real provider exists) as the next extraction candidate.
+## Database (Prisma 7)
+- Schema and migrations: `libs/database/prisma/`. CLI config: `prisma.config.ts` (loads `.env.<APP_ENV>`).
+- Ids are uuid v7 generated by Prisma (`@default(uuid(7)) @db.Uuid`); never set them yourself. Tables, columns and enums are snake_case via `@map`.
+- Generator `prisma-client` (`moduleFormat = "cjs"`, `@prisma/adapter-pg`) → `libs/database/src/generated/prisma`. `prisma-zod-generator` emits pure model/enum schemas → `generated/zod`; field rules come from `/// @zod.…` comments. Don't use `zod-prisma-types` (incompatible with Prisma 7). Generated code is gitignored; rebuild with `npm run db:generate`.
+- Import the client, types, enums, `Prisma` namespace and `*Schema` from `@app/database`.
+- New migration: `migrate dev` fails non-interactively, so generate SQL with `npx prisma migrate diff --from-config-datasource --to-schema libs/database/prisma/schema.prisma --script`, save it as `prisma/migrations/<timestamp>_<name>/migration.sql`, then `npm run db:deploy`. In Docker, the one-off `migrate` service runs `migrate deploy` before the apps start.
+- Seed: `SeedModule` (api only) seeds `data/seed.data.ts` on bootstrap in `dev`/`stage` when customers and products are empty, under `pg_advisory_xact_lock`. **prod is never seeded.**
+- Destructive commands (`migrate reset`, dropping data): ask first, naming the command and target DB; never against prod.
 
-## Infrastructure (local via `docker compose`)
-- **PostgreSQL**: system of record. Use transactions and row locks or conditional updates for stock and status changes.
-- **Redis + BullMQ** (`@nestjs/bullmq`): durable queues, delayed jobs, retries with exponential backoff, failed-job retention (works as a DLQ).
-- **Mail**: a simulated sender with a configurable failure rate (env var) to show retries, optionally capturing messages in Mailpit or a `sent_emails` table so they can be inspected.
-- ORM is not decided yet (Prisma or TypeORM). Record the choice here once made.
+## Requirements → design
+- **Expiry**: `OrdersService.create` schedules a delayed `expire-order` job for `expiresAt`. The worker runs `OrdersService.expire`: guarded `pending` → `expired` (order `cancelled`), stock released, `abandonedOrdersCount` + 1, in one transaction. A per-minute sweep expires overdue orders whose job was missed. Payment is refused once `expires_at <= now()` regardless.
+- **Email**: the payment transaction writes an `order_paid` `OutboxEvent`; the worker's relay (every 2s) publishes it to the email queue (at-least-once); `notifications` sends it through the simulated provider (`EMAIL_FAILURE_RATE`), retries 6× with exponential backoff, and tracks delivery on `Notification` (`failed` after the last attempt), never on the order. An already sent email is never sent again.
+- **Refunds**: the endpoint moves `paid` → `refund_pending`, creates a pending `Refund` and enqueues `process-refund` (3s simulated provider delay). The worker calls the simulated provider (`RefundProviderService`, fails at `REFUND_FAILURE_RATE`), then marks the refund `succeeded` and the order `refunded`. Provider failures are retried 5× with exponential backoff; after the last one the refund is `failed` and the order stays `refund_pending` (needs support). A sweep completes refunds whose job was missed.
+- **Concurrency**: no in-memory state in `api`; stock reserved with a guarded atomic decrement; every status change is a compare-and-set; order creation and payment accept `Idempotency-Key`.
+- **Jobs**: carry only an order id and read current state from the DB; every handler is a guarded, idempotent update, so duplicate or concurrent runs are no-ops. Job ids are deterministic (`<job>-<orderId>`). Enqueuing never fails an HTTP request (2s timeout, logged): the sweeps catch up. Failed jobs stay in BullMQ's failed set (dead-letter).
+- Infra: Postgres is the system of record; Redis + BullMQ for queues, delays, retries and repeatable jobs (`upsertJobScheduler`, one run at a time across instances). Keep `@nestjs/bullmq` on 11.x (same major as Nest; 12.x is an ESM package); BullMQ 6 needs `ioredis` installed explicitly.
 
-## How the key requirements are met
-- **10-minute expiry**: on order creation, enqueue a delayed `payment-expiry` job (`delay = expiresAt - now`, `jobId = orderId` for dedupe). The worker runs a guarded update (`WHERE payment_status = 'pending' AND expires_at <= now()`), releases reserved stock and bumps `abandonedOrdersCount`. A **reconciliation cron** in the worker (every minute, `@nestjs/schedule` or a BullMQ repeatable job) expires any overdue pending orders the queue missed, for example after Redis data loss. The API also refuses payment when `expires_at <= now()` regardless of job timing.
-- **Email must not block or break payment**: the payment transaction also writes an `outbox` row (`OrderPaid`). The worker relays outbox rows to the `email` queue; `apps/notifications` consumes it and retries with backoff. Delivery state is tracked on a `notifications` record (`pending`/`sent`/`failed`, attempts, lastError), never on the order. Jobs must be **idempotent**: skip if already sent.
-- **Concurrency and multiple instances**: no in-memory state in `api`. Stock is reserved with an atomic conditional decrement (`WHERE in_stock >= qty OR allow_selling_when_out_of_stock`). Every status change is a compare-and-set. Order creation and payment accept an `Idempotency-Key` header.
-- **Refunds**: `POST /orders/:id/refund` moves `paid` → `refund_pending` and enqueues a `refund` job. The worker simulates the provider (short delay) and sets `refunded`.
-- **Restarts**: BullMQ jobs live in Redis and the outbox and DB state live in Postgres, so nothing is held only in process memory. Use graceful shutdown (`app.enableShutdownHooks()`, close workers).
+## API (prefix `/api`)
+| Endpoint | Purpose |
+|---|---|
+| `GET /health` | Liveness + DB check |
+| `GET /products` | Catalogue |
+| `GET /customers/lookup?email=` | Identify the customer: country, currency, coupons |
+| `POST /orders/quote` | Server-side pricing, no side effects (`200`) |
+| `POST /orders` | Place an order, reserve stock; optional `Idempotency-Key` (`201` new, `200` replay) |
+| `GET /orders?email=&status=&paymentStatus=&page=&pageSize=` | Customer's orders, newest first |
+| `GET /orders/:id` | Full order view (also the `POST /orders` response) |
+| `POST /orders/:id/payments` `{ outcome: 'succeeded' \| 'failed' }` | Simulated payment; **required** `Idempotency-Key` (`201` new attempt, `200` replay). A failed attempt keeps the order payable; success confirms it and writes the `order_paid` outbox event |
+| `POST /orders/:id/refund` | Full refund request (`202` accepted, `200` already requested) |
 
-## API shape (indicative)
-`GET /products?email=` (priced for the customer when an email is given) · `POST /orders/quote` · `POST /orders` · `GET /orders?email=` · `GET /orders/:id` · `POST /orders/:id/payments` `{ outcome: 'success' | 'failure' }` · `POST /orders/:id/refund`. Return `404` for an unknown customer or order, `422` for validation and business-rule failures (ineligible coupon, stock, currency), and `409` for invalid status transitions. Validate DTOs with `class-validator` and a global `ValidationPipe` (`whitelist`, `transform`).
+- **Errors**: always `{ code, message, details? }`. Libs throw `DomainError(ErrorCode.X, …)`; `filters/http-exception.filter.ts` is the only code → status map: `400` request validation, `404` unknown customer/order/route, `422` business rules, `409` invalid transition or expired order, `500` unexpected (logged, never leaked).
+- **OpenAPI**: Swagger UI at `/api/docs`, JSON at `/api/docs/openapi.json` (`settings/openapi.setup.ts`, `@nestjs/swagger` + `nestjs-zod`). `server/openapi.json` is committed and is the input for the client's Orval hooks: regenerate it with `npm run openapi` (no DB/Redis needed) whenever an endpoint or DTO changes. Every handler has `@ApiOperation({ operationId })` (becomes the hook name), `@ApiTags`, its success response DTO and `@ApiErrorResponses(...)`.
+- **Order view**: `reference` (`ORD-<number>`), statuses, server-derived `allowedActions` (`pay` while pending and before `expiresAt`, `refund` when paid), `lastPaymentAttempt`, `emailStatus`, `refund`, `events` (timeline, newest first). Clients render actions from `allowedActions`.
 
-## Testing priorities (meaningful scenarios over coverage %)
-- Unit (`libs/orders`, `libs/payments`): VAT per country, coupon eligibility (expired, other customer's, category mismatch, `null` category), rounding, stock rules, allowed and forbidden status transitions.
-- Integration and e2e (real Postgres and Redis via compose): order creation happy path and rejections, payment success and failure and retry, expiry job plus a race with a concurrent payment, email failure → retry → order stays `paid`, refund flow, duplicate `Idempotency-Key`.
-- Use fake timers or an injectable clock for expiry; don't sleep for 10 minutes.
+## Testing
+- Unit: pure utils and domain rules (VAT, coupons, rounding, stock, transitions).
+- E2E (`apps/api/test`): boot the real app with `createTestApp()` against the test DB; use `createOrderFixtures()` (throwaway customer/products, cleaned up) so seeded stock is never consumed. Cover races (concurrent orders, expiry vs payment), retries and idempotency.
+- Use fake timers or an injectable clock for expiry; never sleep.
 
 ## Commands
-- `npm run infra:up` / `npm run infra:down`: start or stop Postgres 17 and Redis 7.4 (`docker compose`; ports and credentials come from `.env`, see `.env.example`). Redis runs with AOF and `maxmemory-policy noeviction`, as BullMQ requires.
-- `npm run start:api` (alias `start:dev`), `npm run start:worker` and `npm run start:notifications`: run each app in watch mode, one terminal each. The API listens on `PORT` (default 3000).
-- `npm run build`: builds all three apps. `npm run start:prod:<app>` runs a build.
-- `npm run lint` (ESLint 9 + Prettier, `--fix`, over `apps` and `libs`), `npm run format`
-- `npm test` (Jest unit tests, `*.spec.ts` under `apps/`), `npm run test:e2e` (each app's `test/jest-e2e.json`), `npm run test:cov`
+- `npm run dev`: test infra + all three apps in watch mode against `.env.dev`. `npm run start:<app>` for one app.
+- `npm run infra:test:up` / `infra:test:down`: test Postgres + Redis.
+- `npm run db:generate` | `db:deploy` | `db:studio`
+- `npm run openapi`: regenerate `openapi.json`
+- `npm run build` (prisma generate + all apps), `npm run lint`, `npm run format`
+- `npm test`, `npm run test:e2e` (needs test infra), `npm run test:cov`. Always run Jest through the scripts: they add `--experimental-vm-modules`, which Prisma 7 needs.
 
 ## Conventions
-- TypeScript 5.7, `module: nodenext`, decorators enabled. `strictNullChecks` is on but `noImplicitAny` is off. Still write explicit types for domain code.
-- Prettier: single quotes, trailing commas. ESLint uses `recommendedTypeChecked`, and floating promises are flagged, so `await` or explicitly `void` them.
-- Domain logic (pricing, eligibility, transitions) goes in plain, framework-free functions and classes in `libs/orders`, so it can be unit-tested without Nest. Controllers and processors stay thin.
-- Money is always integer minor units with an explicit currency. Never use floats for amounts.
-- Config comes from env vars via `@nestjs/config` (`DATABASE_URL`, `REDIS_URL`, `PAYMENT_EXPIRY_MINUTES=10`, `EMAIL_FAILURE_RATE`). Keep a `.env.example`.
+- TypeScript 6 (`ignoreDeprecations: "6.0"` keeps `baseUrl` for Nest webpack paths). Prettier: single quotes, trailing commas. ESLint `recommendedTypeChecked`: `await` or `void` every promise.
+- Domain logic stays in framework-free functions in lib `utils/`; controllers and processors stay thin.
+- **No functions declared outside classes** in services, controllers, modules, pipes, filters, etc. A function is either a `private` method of the class that uses it, or exported from `utils/` (pure) or `helpers/` (depends on an external library) when it is reusable.
+- Money: integer minor units with an explicit currency; never floats.
+- **Zod everywhere, no `class-validator`**: request schemas are validated with `new ZodValidationPipe(Schema)` on `@Body`/`@Query`/`@Param` (`@IdempotencyKey()` for the header, `@IdempotencyKey({ required: true })` to require it). Response schemas are derived from the generated Prisma schemas (`OrderSchema.pick(...).extend(...)`). Types come from `z.infer`.
+- **OpenAPI DTOs**: `export class XDto extends createZodDto(XSchema) {}` next to the schema in `<name>.dto.schema.ts`; type `@Body`/`@Query` params with it. Name reusable schemas with `.meta({ id: 'Order' })` (shared enums: `schemas/enums.schema.ts`). Response timestamps are ISO strings (`IsoDateTimeSchema`, mappers call `.toISOString()`): `z.date()` can't be represented in JSON Schema.
+- Config: declare every variable in `envSchema` (`libs/config/src/configs/env.validation.ts`); read it with `ConfigService<EnvironmentVariables, true>` and `{ infer: true }`, never `process.env`. Adding a variable means updating `.env.dev`, `.env.stage` and `.env.prod.example` too.
+- Keep `@nestjs/config` on 4.x (12.x is ESM-only and breaks Jest).
