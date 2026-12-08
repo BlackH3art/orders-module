@@ -24,26 +24,28 @@ datasource db {
 enum Country {
   GB
   IE
+
   @@map("country")
 }
 
 enum Currency {
   GBP
   EUR
+
   @@map("currency")
 }
 
 enum ProductCategory {
   furniture
   electronics
+
   @@map("product_category")
 }
 
 // ─── Existing data (seeded; owned by customer/product management) ────────────
 
 model Customer {
-  /// Seed-provided identifier.
-  id                   String           @id
+  id                   String           @id @default(uuid(7)) @db.Uuid
   name                 String
   /// Stored trimmed + lowercased; lookups normalise the input the same way.
   /// @zod.email()
@@ -62,7 +64,7 @@ model Customer {
 
 model DiscountCoupon {
   id                 String           @id @default(uuid(7)) @db.Uuid
-  customerId         String           @map("customer_id")
+  customerId         String           @map("customer_id") @db.Uuid
   code               String
   expired            Boolean          @default(false)
   /// Whole percent (assumption: the seed uses integer percentages).
@@ -77,8 +79,7 @@ model DiscountCoupon {
 }
 
 model Product {
-  /// Seed-provided identifier.
-  id                         String           @id
+  id                         String           @id @default(uuid(7)) @db.Uuid
   name                       String
   shortDescription           String           @map("short_description")
   /// Can go negative when allowSellingWhenOutOfStock is true (backorder).
@@ -103,6 +104,7 @@ enum OrderStatus {
   confirmed
   cancelled
   refunded
+
   @@map("order_status")
 }
 
@@ -112,6 +114,7 @@ enum PaymentStatus {
   expired
   refund_pending
   refunded
+
   @@map("payment_status")
 }
 
@@ -119,7 +122,7 @@ enum PaymentStatus {
 /// snapshotted at creation, so later product/customer/coupon changes don't alter it.
 model Order {
   id                       String           @id @default(uuid(7)) @db.Uuid
-  customerId               String           @map("customer_id")
+  customerId               String           @map("customer_id") @db.Uuid
   /// Snapshot: confirmation emails go to the address used for the order.
   customerEmail            String           @map("customer_email")
   deliveryCountry          Country          @map("delivery_country")
@@ -170,7 +173,7 @@ model Order {
 model OrderLine {
   id              String           @id @default(uuid(7)) @db.Uuid
   orderId         String           @map("order_id") @db.Uuid
-  productId       String           @map("product_id")
+  productId       String           @map("product_id") @db.Uuid
   /// Snapshots taken at order creation.
   productName     String           @map("product_name")
   productCategory ProductCategory? @map("product_category")
@@ -200,6 +203,7 @@ model OrderLine {
 enum PaymentAttemptOutcome {
   succeeded
   failed
+
   @@map("payment_attempt_outcome")
 }
 
@@ -226,6 +230,7 @@ enum RefundStatus {
   pending
   succeeded
   failed
+
   @@map("refund_status")
 }
 
@@ -251,6 +256,7 @@ model Refund {
 
 enum OutboxEventType {
   order_paid
+
   @@map("outbox_event_type")
 }
 
@@ -274,6 +280,7 @@ model OutboxEvent {
 
 enum NotificationType {
   order_confirmation
+
   @@map("notification_type")
 }
 
@@ -281,6 +288,7 @@ enum NotificationStatus {
   pending
   sent
   failed
+
   @@map("notification_status")
 }
 
