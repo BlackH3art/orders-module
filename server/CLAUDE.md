@@ -17,11 +17,12 @@ NestJS 11 in **monorepo mode**. The apps boot, the libs are wired in and the dat
 
 | Lib (`@app/<name>`) | Owns |
 |---|---|
+| `libs/common` | `DomainError` and `ErrorCode` shared by all modules |
 | `libs/database` | Prisma schema, migrations, `PrismaService` (global `DatabaseModule`), generated client and zod schemas, `SeedModule` (demo customers and products) |
 | `libs/orders` | Orders domain: customer lookup, pricing, VAT, coupon eligibility, stock reservation, order/payment status transitions, expiry |
 | `libs/payments` | Simulated payment provider adapter (success/failure, refunds), payment attempts, idempotency keys |
 
-Add later as needed: `libs/queue` (queue names, typed job payloads, BullMQ config) and `libs/common` (config, errors, logging).
+Add later as needed: `libs/queue` (queue names, typed job payloads, BullMQ config).
 
 **Module boundaries:** all modules share one Postgres database, but a module only touches **its own tables**. Cross-module work goes through the other module's exported service interface, never its tables or repositories. When a single operation must be atomic across modules (a successful payment updates the order, the stock and the outbox), the caller owns the transaction and passes it to the services it calls. This keeps each lib extractable into its own service later.
 
@@ -49,8 +50,22 @@ Add later as needed: `libs/queue` (queue names, typed job payloads, BullMQ confi
 - **Refunds**: `POST /orders/:id/refund` moves `paid` → `refund_pending` and enqueues a `refund` job. The worker simulates the provider (short delay) and sets `refunded`.
 - **Restarts**: BullMQ jobs live in Redis and the outbox and DB state live in Postgres, so nothing is held only in process memory. Use graceful shutdown (`app.enableShutdownHooks()`, close workers).
 
-## API shape (indicative)
-`GET /products?email=` (priced for the customer when an email is given) · `POST /orders/quote` · `POST /orders` · `GET /orders?email=` · `GET /orders/:id` · `POST /orders/:id/payments` `{ outcome: 'success' | 'failure' }` · `POST /orders/:id/refund`. Return `404` for an unknown customer or order, `422` for validation and business-rule failures (ineligible coupon, stock, currency), and `409` for invalid status transitions. Validate DTOs with `class-validator` and a global `ValidationPipe` (`whitelist`, `transform`).
+## API (prefix `/api`)
+| Endpoint | Purpose | Status |
+|---|---|---|
+| `GET /health` | Liveness + DB check | done |
+| `GET /products` | Catalogue (documented `priceList` shape; stock never below 0) | done |
+| `GET /customers/lookup?email=` | Identify the customer (no auth): country, currency, coupons | done |
+| `POST /orders/quote` | Server-side pricing, no side effects (`200`) | done |
+| `POST /orders` | Place an order: reserve stock, payment due in `PAYMENT_EXPIRY_MINUTES`; optional `Idempotency-Key` (`201` new, `200` replay) | done |
+| `GET /orders?email=&status=&paymentStatus=&page=&pageSize=` | A customer's orders, newest first, paginated | done |
+| `GET /orders/:id` | Full order view (also the `POST /orders` response) | done |
+| `POST /orders/:id/payments` `{ outcome }` | Simulated payment | planned (`ft/payments-endpoints`) |
+| `POST /orders/:id/refund` | Full refund request | planned |
+
+- **Errors**: always `{ code, message, details? }`. Domain code throws `DomainError(ErrorCode.X, …)` from `@app/common` (libs stay HTTP-agnostic). `apps/api/src/common/http-exception.filter.ts` is the only place codes map to statuses: `400` request validation (`VALIDATION_FAILED`, with `details.issues`), `404` unknown customer/order/route, `422` business rules (stock, currency, coupon, product, idempotency-key reuse), `409` invalid status transitions and expired orders, `500` anything unexpected (logged, never leaked).
+- **Order view** (`toOrderResponse`): `reference` (`ORD-<number>`, numbers start at 1001), statuses, server-derived `allowedActions` (`pay` while pending **and** before `expiresAt`; `refund` when paid), `lastPaymentAttempt` (a failed attempt keeps the order `pending`), `emailStatus`, `refund` and `events` (activity timeline derived from stored records, newest first). Clients render actions from `allowedActions`, never from statuses.
+- **Order creation**: one transaction: price with `calculateQuote`, reserve stock with a guarded `updateMany` decrement (`in_stock >= qty OR allow_selling_when_out_of_stock`) in product-id order, store snapshot lines. A losing concurrent request gets `INSUFFICIENT_STOCK`; nothing is reserved when anything fails.
 
 ## Testing priorities (meaningful scenarios over coverage %)
 - Unit (`libs/orders`, `libs/payments`): VAT per country, coupon eligibility (expired, other customer's, category mismatch, `null` category), rounding, stock rules, allowed and forbidden status transitions.
@@ -72,5 +87,7 @@ Add later as needed: `libs/queue` (queue names, typed job payloads, BullMQ confi
 - Prettier: single quotes, trailing commas. ESLint uses `recommendedTypeChecked`, and floating promises are flagged, so `await` or explicitly `void` them.
 - Domain logic (pricing, eligibility, transitions) goes in plain, framework-free functions and classes in `libs/orders`, so it can be unit-tested without Nest. Controllers and processors stay thin.
 - Money is always integer minor units with an explicit currency. Never use floats for amounts.
-- Config: every variable is declared and validated by the **zod** schema `envSchema` in `libs/config/src/env.validation.ts`. `EnvironmentVariables` is `z.infer` of it, numbers use `z.coerce`, and the app fails fast with a readable error on invalid config. `class-validator` is reserved for request DTOs. Read it with `ConfigService<EnvironmentVariables, true>` and `{ infer: true }`, never `process.env`. When adding a variable, update the schema, `.env.dev`, `.env.stage` and `.env.prod.example`.
+- **Request/response contracts are zod**: per HTTP module, `apps/api/src/<module>/<module>.dto.schema.ts` holds request schemas (validated with `new ZodValidationPipe(Schema)` on `@Body`/`@Query`/`@Param`; `@IdempotencyKey()` for the header) and response schemas **derived from the generated Prisma zod schemas** (`OrderSchema.pick(...).extend(...)`), plus `to<X>Response` mappers. Types inferred from them use `z.infer`. Shared input schemas (email, uuid param, idempotency key) are in `apps/api/src/common/common.dto.schema.ts`. Domain types live in `libs/<module>/src/<module>.types.ts`, and Prisma `include` shapes in `<module>.queries.ts`. `class-validator` is not used.
+- **libs/orders layout**: `pricing.ts` and `order-state.ts` are pure functions (unit tested without Nest); `customers.service.ts`, `products.service.ts` and `orders.service.ts` do the I/O. E2E tests (`apps/api/test`) boot the real app with `createTestApp()` against the test DB and use `createOrderFixtures()` (throwaway customer and products, cleaned up) so they never consume seeded stock.
+- Config: every variable is declared and validated by the **zod** schema `envSchema` in `libs/config/src/env.validation.ts`. `EnvironmentVariables` is `z.infer` of it, numbers use `z.coerce`, and the app fails fast with a readable error on invalid config. Read it with `ConfigService<EnvironmentVariables, true>` and `{ infer: true }`, never `process.env`. When adding a variable, update the schema, `.env.dev`, `.env.stage` and `.env.prod.example`.
 - Keep `@nestjs/config` on **4.x**: 12.x is ESM-only and breaks Jest (`ts-jest`, CommonJS).
