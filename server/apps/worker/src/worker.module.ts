@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { AppConfigModule } from '@app/config';
+import { DatabaseModule } from '@app/database';
 import { OrdersModule } from '@app/orders';
 
 /**
@@ -8,7 +9,7 @@ import { OrdersModule } from '@app/orders';
  * (overdue-order reconciliation) are registered here.
  */
 @Module({
-  imports: [AppConfigModule, OrdersModule],
+  imports: [AppConfigModule, DatabaseModule, OrdersModule],
   providers: [],
 })
 export class WorkerModule {}
