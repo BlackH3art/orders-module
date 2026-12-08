@@ -49,7 +49,7 @@ A **modular monolith**: domain logic in `libs/`, deployed as three processes spl
 | `@app/config` | env schema (`configs/env.validation.ts`), `AppConfigModule` |
 | `@app/database` | Prisma schema and migrations, `PrismaService`, generated client and zod schemas, `SeedModule` |
 | `@app/orders` | `CustomersModule`, `ProductsModule`, `OrdersModule`; pricing and order-state utils |
-| `@app/payments` | Simulated payment provider, payment attempts, refunds |
+| `@app/payments` | `PaymentsModule` (simulated payment attempts), `RefundsModule` (refund requests); state changes on orders go through `OrdersService` (`confirmPayment`, `markRefundPending`) inside the caller's transaction |
 
 A module touches only its own tables; cross-module work goes through the other module's exported service. When one operation must be atomic across modules, the caller owns the transaction and passes it down.
 
@@ -65,7 +65,7 @@ A module touches only its own tables; cross-module work goes through the other m
 ## Requirements → design (not yet implemented items marked *)
 - **Expiry***: on order creation enqueue a delayed `payment-expiry` job (`jobId = orderId`). The worker runs a guarded update (`payment_status = 'pending' AND expires_at <= now()`), releases stock and bumps `abandonedOrdersCount`. A per-minute reconciliation sweep catches missed jobs. Payment is refused once `expires_at <= now()` regardless.
 - **Email***: the payment transaction writes an `OutboxEvent`; the worker relays it to the email queue; `notifications` retries with backoff and tracks state on `Notification`, never on the order. Jobs are idempotent.
-- **Refunds***: `paid` → `refund_pending`, enqueue a `refund` job; the worker simulates the provider and sets `refunded`.
+- **Refunds**: the endpoint moves `paid` → `refund_pending` and creates a pending `Refund`. *Processing: the worker picks up pending refunds, simulates the provider and sets `refunded`.
 - **Concurrency**: no in-memory state in `api`; stock reserved with a guarded atomic decrement; every status change is a compare-and-set; order creation and payment accept `Idempotency-Key`.
 - Infra: Postgres is the system of record; Redis + BullMQ (`@nestjs/bullmq`) for queues, delays, retries and failed-job retention; mail is simulated with a configurable failure rate.
 
@@ -79,7 +79,8 @@ A module touches only its own tables; cross-module work goes through the other m
 | `POST /orders` | Place an order, reserve stock; optional `Idempotency-Key` (`201` new, `200` replay) |
 | `GET /orders?email=&status=&paymentStatus=&page=&pageSize=` | Customer's orders, newest first |
 | `GET /orders/:id` | Full order view (also the `POST /orders` response) |
-| `POST /orders/:id/payments`*, `POST /orders/:id/refund`* | Planned on `ft/payments-endpoints` |
+| `POST /orders/:id/payments` `{ outcome: 'succeeded' \| 'failed' }` | Simulated payment; **required** `Idempotency-Key` (`201` new attempt, `200` replay). A failed attempt keeps the order payable; success confirms it and writes the `order_paid` outbox event |
+| `POST /orders/:id/refund` | Full refund request (`202` accepted, `200` already requested) |
 
 - **Errors**: always `{ code, message, details? }`. Libs throw `DomainError(ErrorCode.X, …)`; `filters/http-exception.filter.ts` is the only code → status map: `400` request validation, `404` unknown customer/order/route, `422` business rules, `409` invalid transition or expired order, `500` unexpected (logged, never leaked).
 - **Order view**: `reference` (`ORD-<number>`), statuses, server-derived `allowedActions` (`pay` while pending and before `expiresAt`, `refund` when paid), `lastPaymentAttempt`, `emailStatus`, `refund`, `events` (timeline, newest first). Clients render actions from `allowedActions`.
@@ -99,7 +100,8 @@ A module touches only its own tables; cross-module work goes through the other m
 ## Conventions
 - TypeScript 6 (`ignoreDeprecations: "6.0"` keeps `baseUrl` for Nest webpack paths). Prettier: single quotes, trailing commas. ESLint `recommendedTypeChecked`: `await` or `void` every promise.
 - Domain logic stays in framework-free functions in lib `utils/`; controllers and processors stay thin.
+- **No functions declared outside classes** in services, controllers, modules, pipes, filters, etc. A function is either a `private` method of the class that uses it, or exported from `utils/` (pure) or `helpers/` (depends on an external library) when it is reusable.
 - Money: integer minor units with an explicit currency; never floats.
-- **Zod everywhere, no `class-validator`**: request schemas are validated with `new ZodValidationPipe(Schema)` on `@Body`/`@Query`/`@Param` (`@IdempotencyKey()` for the header). Response schemas are derived from the generated Prisma schemas (`OrderSchema.pick(...).extend(...)`). Types come from `z.infer`.
+- **Zod everywhere, no `class-validator`**: request schemas are validated with `new ZodValidationPipe(Schema)` on `@Body`/`@Query`/`@Param` (`@IdempotencyKey()` for the header, `@IdempotencyKey({ required: true })` to require it). Response schemas are derived from the generated Prisma schemas (`OrderSchema.pick(...).extend(...)`). Types come from `z.infer`.
 - Config: declare every variable in `envSchema` (`libs/config/src/configs/env.validation.ts`); read it with `ConfigService<EnvironmentVariables, true>` and `{ infer: true }`, never `process.env`. Adding a variable means updating `.env.dev`, `.env.stage` and `.env.prod.example` too.
 - Keep `@nestjs/config` on 4.x (12.x is ESM-only and breaks Jest).
