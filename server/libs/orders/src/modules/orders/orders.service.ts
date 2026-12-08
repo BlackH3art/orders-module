@@ -8,7 +8,7 @@ import { QueueService } from '@app/queue';
 
 import type {
   CreateOrderResult,
-  ExpiredOrder,
+  OrderReference,
   ListOrdersFilter,
   OrderDetails,
   OrderPage,
@@ -218,7 +218,7 @@ export class OrdersService {
   async expire(
     orderId: string,
     now = new Date(),
-  ): Promise<ExpiredOrder | null> {
+  ): Promise<OrderReference | null> {
     return this.prisma.$transaction(async (tx) => {
       const { count } = await tx.order.updateMany({
         where: {
@@ -318,6 +318,25 @@ export class OrdersService {
       assertRefundable(await this.currentState(tx, orderId));
       throw this.concurrentChange(orderId);
     }
+  }
+
+  /** refund_pending → refunded, inside the caller's transaction (refund processing). */
+  async completeRefund(
+    tx: Prisma.TransactionClient,
+    orderId: string,
+    refundedAt: Date,
+  ): Promise<OrderReference> {
+    const { count } = await tx.order.updateMany({
+      where: { id: orderId, paymentStatus: 'refund_pending' },
+      data: { status: 'refunded', paymentStatus: 'refunded', refundedAt },
+    });
+
+    if (count === 0) throw this.concurrentChange(orderId);
+
+    return tx.order.findUniqueOrThrow({
+      where: { id: orderId },
+      select: { id: true, number: true },
+    });
   }
 
   /** A failure only delays expiry: the worker's sweep expires overdue orders anyway. */

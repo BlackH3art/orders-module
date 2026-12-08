@@ -1,15 +1,23 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 
 import { isUniqueViolation, PrismaService } from '@app/database';
-import { assertRefundable, OrdersService } from '@app/orders';
+import {
+  assertRefundable,
+  OrdersService,
+  type OrderReference,
+} from '@app/orders';
+import { QueueService } from '@app/queue';
 
 import type { RefundResult } from './refunds.types';
 
 @Injectable()
 export class RefundsService {
+  private readonly logger = new Logger(RefundsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly orders: OrdersService,
+    private readonly queue: QueueService,
   ) {}
 
   /**
@@ -38,6 +46,8 @@ export class RefundsService {
         });
       });
 
+      await this.scheduleProcessing(order.id);
+
       return {
         order: await this.orders.getById(order.id),
         refund,
@@ -53,6 +63,55 @@ export class RefundsService {
       }
 
       throw error;
+    }
+  }
+
+  /**
+   * Simulated provider confirmation: pending → succeeded on the refund and
+   * refund_pending → refunded on the order, in one transaction. Guarded, so a duplicate
+   * job or a sweep running at the same time changes nothing.
+   *
+   * @returns the refunded order, or null when there was no pending refund
+   */
+  async process(
+    orderId: string,
+    now = new Date(),
+  ): Promise<OrderReference | null> {
+    return this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.refund.updateMany({
+        where: { orderId, status: 'pending' },
+        data: { status: 'succeeded', processedAt: now },
+      });
+
+      if (count === 0) return null;
+
+      return this.orders.completeRefund(tx, orderId, now);
+    });
+  }
+
+  /** Orders whose refund has been pending since before `requestedBefore` (for the sweep). */
+  async findPendingOrderIds(
+    requestedBefore: Date,
+    limit: number,
+  ): Promise<string[]> {
+    const refunds = await this.prisma.refund.findMany({
+      where: { status: 'pending', requestedAt: { lte: requestedBefore } },
+      select: { orderId: true },
+      orderBy: { requestedAt: 'asc' },
+      take: limit,
+    });
+
+    return refunds.map((refund) => refund.orderId);
+  }
+
+  /** A failure only delays processing: the worker's sweep picks up pending refunds. */
+  private async scheduleProcessing(orderId: string): Promise<void> {
+    try {
+      await this.queue.enqueueRefund(orderId);
+    } catch (error) {
+      this.logger.warn(
+        `Could not enqueue refund of order ${orderId}; the sweep will process it: ${String(error)}`,
+      );
     }
   }
 }

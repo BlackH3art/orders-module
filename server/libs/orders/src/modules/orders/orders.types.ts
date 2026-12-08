@@ -102,8 +102,8 @@ export interface OrderPage {
   total: number;
 }
 
-/** An order the expiry job moved to expired/cancelled. */
-export interface ExpiredOrder {
+/** Identifies an order a background job changed (for logs). */
+export interface OrderReference {
   id: string;
   number: number;
 }
