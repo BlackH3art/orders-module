@@ -21,7 +21,9 @@ The customer-facing UI for the Orders module. There is no auth; the customer ide
 
 ## Commands
 - `npm run dev` — Vite dev server with HMR
-- `npm run build` — type-check (`tsc -b`, project references) then production build to `dist/`
+- `npm run build` / `npm run build:prod` — type-check (`tsc -b`), then production build to `dist/` (`.env.production`)
+- `npm run build:stage` — same with Vite mode `stage` (`.env.stage`)
+- Env: `VITE_APP_ENV` and `VITE_API_URL` are typed in `src/ts/global/env.d.ts` and read through `src/configs/env.ts`; don't use `import.meta.env` elsewhere. API calls go to the same-origin `/api` (the Vite dev proxy targets `localhost:3000`; in Docker, nginx in `nginx.conf`). Full environment matrix: `../CLAUDE.md`.
 - `npm run lint` — ESLint over the whole project
 - `npm run preview` — serve the built `dist/`
 - Type-check only: `npx tsc -b`
