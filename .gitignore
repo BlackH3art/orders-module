@@ -1,1 +1,8 @@
 .doc
+node_modules
+
+# env files: never commit any of them (templates ending in .example are the only exception)
+.env
+.env.*
+!.env*.example
+*.local

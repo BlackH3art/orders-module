@@ -9,6 +9,20 @@ Guiding principle: **prefer a simple, well-justified solution over complexity.**
 - `client/`: React SPA (see `client/CLAUDE.md`)
 - `server/`: NestJS backend (see `server/CLAUDE.md`)
 - `.doc/`: original requirements document (read-only)
+- `docker-compose.yml`, `.env.stage`, `.env.prod`, `package.json` (root): environment orchestration only (see below)
+
+## Environments
+| Env | Apps run | Database / Redis | Start | URLs |
+|---|---|---|---|---|
+| `dev` | locally via npm (watch / HMR) | **test** infra (compose project `orders-test`, `localhost:5432` / `6379`) | `npm run dev` (root) | client `:5173`, API `:3000` |
+| `stage` | docker compose, project `orders-test` | **test** infra (same as dev) | `npm run stage` / `stage:down` / `stage:logs` | client `:8080`, API `:3001` |
+| `prod` | docker compose, project `orders-prod` | **prod** infra (own Postgres/Redis/volumes, `:5433` / `6380`) | `npm run prod` / `prod:down` / `prod:logs` | client `:8090`, API `:3002` |
+
+- A single root `docker-compose.yml` defines `postgres`, `redis`, `api`, `worker`, `notifications` and `client`. Each environment is a separate compose **project** (`-p`), so stage and prod never share containers, networks or volumes. Root `.env.stage` / `.env.prod` are compose-only variables (`APP_ENV`, host ports, Vite mode). All ports bind to `127.0.0.1`.
+- `npm run infra:test:up` / `infra:test:down` (root, or proxied from `server/`) start or stop only the test Postgres and Redis for dev. `stage:down` stops the whole test environment, including the infra dev uses.
+- dev and stage share the test DB **and** the test Redis, so their workers compete for the same queues. That's intentional: it behaves like multiple instances.
+- Server runtime config: `server/.env.<APP_ENV>` (`.env.dev` for local runs, read by `@nestjs/config`; `.env.stage` / `.env.prod` injected by compose `env_file`, and also supplying the `POSTGRES_*` credentials to that environment's Postgres). **No `.env*` file is ever committed**: all of them (root, `client/`, `server/`) are gitignored; only `*.example` templates may be committed. `npm run prod` refuses to start without `server/.env.prod` (copy it from `server/.env.prod.example`).
+- Client config: Vite modes `dev` / `stage` / `prod` (named after the environments, passed with `--mode`) → `client/.env.dev|.stage|.prod` (`VITE_APP_ENV`, `VITE_API_URL`), baked in at build time. The client always calls a same-origin `/api`: in dev the Vite proxy forwards to `localhost:3000`, in stage/prod nginx forwards to the `api` container. The server uses the global prefix `api`.
 
 Out of scope: registration, authentication, access management, customer management and product management. Customers and products are **seed data** only. There is no login; the customer identifies themselves by email.
 

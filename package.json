@@ -1,0 +1,18 @@
+{
+  "name": "orders-module",
+  "private": true,
+  "scripts": {
+    "dev": "npm run infra:test:up && concurrently -k -n server,client -c cyan,yellow \"npm --prefix server run dev\" \"npm --prefix client run dev\"",
+    "infra:test:up": "docker compose -p orders-test --env-file .env.stage up -d --wait postgres redis",
+    "infra:test:down": "docker compose -p orders-test --env-file .env.stage stop postgres redis",
+    "stage": "docker compose -p orders-test --env-file .env.stage up -d --build --wait",
+    "stage:down": "docker compose -p orders-test --env-file .env.stage down",
+    "stage:logs": "docker compose -p orders-test --env-file .env.stage logs -f",
+    "prod": "node -e \"require('fs').accessSync('server/.env.prod')\" && docker compose -p orders-prod --env-file .env.prod up -d --build --wait",
+    "prod:down": "docker compose -p orders-prod --env-file .env.prod down",
+    "prod:logs": "docker compose -p orders-prod --env-file .env.prod logs -f"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0"
+  }
+}
