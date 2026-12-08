@@ -8,7 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@shadcn/card.tsx';
 import { Skeleton } from '@shadcn/skeleton.tsx';
 
 import { CartPanel } from '@components/cart/CartPanel.tsx';
-import { IdentifyCustomerCard } from '@components/customer/IdentifyCustomerCard.tsx';
+import { IdentifyCustomer } from '@components/customer/IdentifyCustomer.tsx';
 import { CategoryTabs } from '@components/products/CategoryTabs.tsx';
 import { ProductCard } from '@components/products/ProductCard.tsx';
 import { CategoryFilter } from '@enums/category-filter.enum.ts';
@@ -28,7 +28,11 @@ export const ProductsPage: FC = () => {
   return (
     <div className="flex flex-wrap items-start gap-6">
       <div className="flex min-w-0 flex-[999_1_560px] flex-col gap-6">
-        <IdentifyCustomerCard />
+        <Card size="sm">
+          <CardContent>
+            <IdentifyCustomer />
+          </CardContent>
+        </Card>
 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-2xl font-semibold">Products</h1>

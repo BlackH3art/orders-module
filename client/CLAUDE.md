@@ -2,7 +2,7 @@
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 ## Project state
-This is the `client` half of the Orders module. Business context, requirements, assumptions and the status model are in `../CLAUDE.md`; read that first. The backend is a NestJS app in `../server` (see `../server/CLAUDE.md`). The client is a Vite `react-ts` app with Tailwind v4, shadcn/ui, React Router (data mode) and TanStack Query set up. The Products page (`/products`; `/` redirects there) with the customer card and cart is implemented; Checkout, Orders and Order details are placeholders.
+This is the `client` half of the Orders module. Business context, requirements, assumptions and the status model are in `../CLAUDE.md`; read that first. The backend is a NestJS app in `../server` (see `../server/CLAUDE.md`). The client is a Vite `react-ts` app with Tailwind v4, shadcn/ui, React Router (data mode) and TanStack Query set up. Products (`/products`; `/` redirects there) and Checkout (`/checkout`) are implemented; Orders and Order details are placeholders.
 
 ## What the client must do
 The customer-facing UI for the Orders module. There is no auth; the customer identifies by email.
@@ -16,6 +16,7 @@ The customer-facing UI for the Orders module. There is no auth; the customer ide
 - Server state goes through **TanStack Query**. Use it for polling non-terminal orders, too (`refetchInterval` per query). The single `queryClient` is in `src/lib/query-client.ts` (defaults in `src/configs/query-client.config.ts`: `staleTime` 30s, one query retry, no mutation retries); `src/main.tsx` provides it (`QueryClientProvider`) and shows the devtools in `dev` only.
 - Routing: **React Router in data mode**. `src/router/router.tsx` (`createBrowserRouter`, route objects with `Component`/`ErrorBoundary`), paths in `src/router/paths.ts` (`Paths`, build links with `generatePath`). `AppLayout` (`src/layouts`) renders the nav and `<Outlet />`; each route renders a page from `src/pages`. Import from `react-router` (there is no `react-router-dom`).
 - **Client state is zustand, persisted to localStorage** (`src/stores`): `cart.store.ts` holds only `{ productId, quantity }` lines, never prices; `customer.store.ts` holds only the identified email. Everything else (customer details, products, prices, totals) is server state from TanStack Query: `useCustomer()` (store email + `useLookupCustomer`), `useCartQuote()` (debounced `POST /orders/quote`, generated as a query because it has no side effects).
+- Checkout: a coupon is applied only after `queryClient.fetchQuery` of the quote with it succeeds, so a bad code is reported on the coupon card instead of breaking the summary. `usePlaceOrder()` wraps `useCreateOrder` with one `Idempotency-Key` per checkout attempt (renewed after success), clears the cart and navigates to the order. Toasts: `sonner` (`toast.success` / `toast.error`), `<Toaster />` in `main.tsx`; `components/ui/sonner.tsx` is pinned to the dark theme (no `next-themes`).
 - **The server is the source of truth for money and status.** Never compute prices, VAT, discounts or totals client-side. Only display them. Format minor units with `Intl.NumberFormat` using the order's currency (`amountMinor / 100`).
 - Decide which actions to show from the status returned by the API. The server still enforces every transition. Handle `409`-style conflicts, such as paying an order that just expired, by refetching and showing the new state.
 - Expiry and refund completion happen in the background on the server, so **poll** order details while the order is in a non-terminal state (`pending`, `refund_pending`). The countdown is cosmetic; when it hits zero, refetch rather than assuming the order expired.
@@ -77,5 +78,6 @@ No test runner is configured yet (no Vitest/Jest in `package.json`).
   - `erasableSyntaxOnly` — no `enum`, `namespace`, or constructor parameter properties; use union types / `as const` objects instead.
   - `noUnusedLocals` / `noUnusedParameters` — unused symbols fail the build.
   - `allowImportingTsExtensions` — imports include the `.tsx`/`.ts` extension (e.g. `import App from './App.tsx'`).
+- **One component per file**, named after it (`OrderSummaryRow.tsx` exports `OrderSummaryRow`); split a sub-component into its own file instead of declaring it next to its parent.
 - `eslint-plugin-react-refresh` (vite config) warns when a module exports non-components alongside components, which breaks HMR — keep component files exporting only components.
 - Static assets in `public/` are served from root (e.g. `/icons.svg#id` sprite references); assets in `src/assets/` are imported as modules.
