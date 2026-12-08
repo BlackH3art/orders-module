@@ -3,8 +3,8 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
-# stage | production (Vite mode → .env.stage / .env.production)
-ARG VITE_MODE=production
+# stage | prod (Vite mode → .env.stage / .env.prod)
+ARG VITE_MODE=prod
 RUN npx tsc -b && npx vite build --mode ${VITE_MODE}
 
 FROM nginx:stable-alpine AS runtime

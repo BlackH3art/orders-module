@@ -20,8 +20,8 @@ The customer-facing UI for the Orders module. There is no auth; the customer ide
 - Keep API DTO types in `src/ts/interfaces` or `src/ts/types`, and status values as `as const` objects in `src/ts/enums`, mirroring the server's contract.
 
 ## Commands
-- `npm run dev` — Vite dev server with HMR
-- `npm run build` / `npm run build:prod` — type-check (`tsc -b`), then production build to `dist/` (`.env.production`)
+- `npm run dev` — Vite dev server with HMR (`--mode dev`, `.env.dev`)
+- `npm run build` / `npm run build:prod` — type-check (`tsc -b`), then production build to `dist/` (`--mode prod`, `.env.prod`). Vite still does an optimized production build for any `--mode`.
 - `npm run build:stage` — same with Vite mode `stage` (`.env.stage`)
 - Env: `VITE_APP_ENV` and `VITE_API_URL` are typed in `src/ts/global/env.d.ts` and read through `src/configs/env.ts`; don't use `import.meta.env` elsewhere. API calls go to the same-origin `/api` (the Vite dev proxy targets `localhost:3000`; in Docker, nginx in `nginx.conf`). Full environment matrix: `../CLAUDE.md`.
 - `npm run lint` — ESLint over the whole project
