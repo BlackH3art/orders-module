@@ -1,8 +1,11 @@
 import { Injectable } from '@nestjs/common';
+
 import { DomainError, ErrorCode } from '@app/common';
 import { PrismaService } from '@app/database';
-import { normalizeEmail } from '../../utils/email.utils';
+
 import type { CustomerWithCoupons } from './customers.types';
+
+import { normalizeEmail } from '../../utils/email.utils';
 
 @Injectable()
 export class CustomersService {
@@ -20,6 +23,7 @@ export class CustomersService {
         'No customer uses this email address',
       );
     }
+
     return customer;
   }
 }
