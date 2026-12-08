@@ -1,17 +1,31 @@
 import { createParamDecorator, type ExecutionContext } from '@nestjs/common';
 import type { Request } from 'express';
+
+import { ZodValidationPipe } from '../pipes/zod-validation.pipe';
 import {
   IdempotencyKeyHeaderSchema,
+  RequiredIdempotencyKeyHeaderSchema,
   type IdempotencyKeyHeader,
 } from '../schemas/common.schema';
-import { ZodValidationPipe } from '../pipes/zod-validation.pipe';
 
-const pipe = new ZodValidationPipe(IdempotencyKeyHeaderSchema);
+const optionalPipe = new ZodValidationPipe(IdempotencyKeyHeaderSchema);
+const requiredPipe = new ZodValidationPipe(RequiredIdempotencyKeyHeaderSchema);
 
-/** Injects the validated, optional `Idempotency-Key` request header. */
+/**
+ * Injects the validated `Idempotency-Key` request header.
+ * `@IdempotencyKey({ required: true })` rejects requests without it (400).
+ */
 export const IdempotencyKey = createParamDecorator(
-  (_data: unknown, ctx: ExecutionContext): IdempotencyKeyHeader =>
-    pipe.transform(
-      ctx.switchToHttp().getRequest<Request>().headers['idempotency-key'],
-    ),
+  (
+    options: { required?: boolean } | undefined,
+    ctx: ExecutionContext,
+  ): IdempotencyKeyHeader => {
+    const header = ctx.switchToHttp().getRequest<Request>().headers[
+      'idempotency-key'
+    ];
+
+    return options?.required
+      ? requiredPipe.transform(header)
+      : optionalPipe.transform(header);
+  },
 );
