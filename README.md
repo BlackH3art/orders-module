@@ -128,12 +128,26 @@ Runs the real API, worker and notifications apps against the test Postgres and R
 ```
 
 ### Test approach
-The tests focus on the places where a bug would cost money or break an order's state, not on coverage:
-- **Money math** (unit): VAT per country (GB 20%, IE 23%), discount before VAT, half-up rounding on integer minor units, category coupons that discount only matching lines.
-- **Status rules** (unit): which actions an order allows in each status, and that payment is refused at the deadline even if the expiry job hasn't run yet.
-- **API contract** (e2e): quotes, order creation and errors (unknown customer, expired coupon, product not priced in the customer's currency, validation) return the documented codes.
-- **Concurrency** (e2e): concurrent orders for the last item never oversell; concurrent payments charge once; a payment racing the expiry job leaves exactly one winner with consistent stock and counters.
-- **Idempotency** (e2e): retrying order creation or payment with the same `Idempotency-Key` returns the original result; repeated refund requests create one refund.
-- **Background work** (e2e): expiry cancels the order, releases stock and counts it as abandoned; sweeps catch jobs that were missed; refunds and confirmation emails are retried on failure without changing the payment or order status, and each email is sent once.
-
-E2E tests run against real Postgres and Redis instead of mocks, because the guarantees above rely on database locks, conditional updates and queue behaviour that a mock can't reproduce.
+The tests were prioritized to cover crucial business logic while also ensuring fair and predictable behavior from customer's perspective.
+- **Money math** (unit):
+   - VAT per country (GB 20%, IE 23%) - bugs here may cause tax issues.
+   - discount before VAT - VAT must be charged on the discounted price.
+   - half-up rounding on integer minor units - same amounts everywhere, no float errors.
+   - category coupons - discounting not desired categories may hurt business.
+- **Status rules** (unit):
+   - allowed actions per status - customer sees only valid actions.
+   - payment refused at the deadline - no payments after 10 minutes.
+- **API contract** (e2e):
+   - server-computed quote and order totals - customer pays what they saw.
+   - documented error codes - clear error messages for the customer.
+- **Concurrency** (e2e):
+   - concurrent orders for the last item - no overselling.
+   - concurrent payments - no double charge.
+   - payment racing the expiry - order is never both paid and expired.
+- **Idempotency** (e2e):
+   - retried order creation or payment - no duplicate orders or charges.
+   - repeated refund requests - no double refund.
+- **Background work** (e2e):
+   - payment expiry - reserved stock is released.
+   - sweeps of missed jobs - no order or refund stuck forever.
+   - refund and email retries - temporary failures lose nothing.
