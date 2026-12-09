@@ -1,5 +1,9 @@
 # Orders Module
 
+The Orders module of an e-commerce app. Customers identify by email, browse products, place orders priced by the server (discount coupons, UK/Ireland VAT), simulate successful or failed payments and request refunds. In the background, unpaid orders expire after 10 minutes, confirmation emails are sent with retries, and refunds are processed.
+
+![Products page with cart](assets/ordersapp.png)
+
 ## GETTING STARTED
 
 ### Prerequisites
