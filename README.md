@@ -16,9 +16,9 @@
 
 ### Installation
 1. Clone the repository:
-   ```bash
+```bash
    git clone https://github.com/BlackH3art/orders-module.git ./
-   ```
+```
 
 2. Create `.env.<env>` files.
 ```bash
@@ -28,7 +28,6 @@
 ```
 
 3. Provide `.env.<env>` variables - empty cell means that variable is not used in environment.
-
 **Root `.env.<env>`** (Docker Compose variables: which environment to build, and the host ports, bound to `127.0.0.1`)
 
 |      Variable      | `stage` / `dev`   | `prod` |
@@ -49,7 +48,7 @@
 
 **`server/.env.<env>`** 
 
-|          Variable        | `dev`         |    `stage`    |    `prod`     |
+|          Variable        |     `dev`     |    `stage`    |    `prod`     |
 |--------------------------|---------------|---------------|---------------|
 | `APP_ENV`                |     `dev`     |    `stage`    |   `prod`      |
 | `NODE_ENV`               | `development` | `production`  | `production`  |
@@ -63,54 +62,36 @@
 | `EMAIL_FAILURE_RATE`     |    `0.3`      |     `0.3`      |      `0`     |
 | `REFUND_FAILURE_RATE`    |    `0.2`      |     `0.2`      |      `0`     |
 
-### dev
-
-4. Install dependencies (root, server and client). The client's `postinstall` generates the API hooks from `server/openapi.json`:
+4. Install dependencies (root, server and client).
    ```bash
    npm install
    npm --prefix server install
    npm --prefix client install
    ```
-5. Start everything:
-   ```bash
+
+5. Start:
+   **dev** - running Postgres and Redis in Docker, and apps locally
+```bash
    npm run dev
-   ```
-   This starts the test Postgres and Redis in Docker, applies the database migrations, then runs the API, worker, notifications service and the Vite client in watch mode.
-6. Open http://localhost:5173.
-7. Stop with `Ctrl+C`. The infra keeps running; stop it with `npm run infra:test:down`.
-
-### stage
-3. Create the env files, then fill them in with the `stage` values from [Configuration](#configuration):
-   ```bash
-   cp .env.example .env.stage
-   cp client/.env.example client/.env.stage
-   cp server/.env.example server/.env.stage
-   ```
-4. Build and start the whole stack (Postgres, Redis, migrations, API, worker, notifications, client):
-   ```bash
+```
+   **stage** - running whole stack in Docker with test setup
+```bash
    npm run stage
-   ```
-   No local `npm install` is needed: the images build their own dependencies.
-5. Open http://localhost:8080.
-6. Follow the logs with `npm run stage:logs`; stop with `npm run stage:down`.
-
-### prod
-3. Create the env files, then fill them in with the `prod` values from [Configuration](#configuration). Choose a real database password and use it in **both** `POSTGRES_PASSWORD` and `DATABASE_URL`, because they must match:
-   ```bash
-   cp .env.example .env.prod
-   cp client/.env.example client/.env.prod
-   cp server/.env.example server/.env.prod
-   ```
-4. Build and start the stack:
-   ```bash
+```
+   **prod** - running whole stack in Docker with prod setup
+```bash
    npm run prod
-   ```
-   The command refuses to start if `server/.env.prod` is missing.
-5. Open http://localhost:8090.
-6. Follow the logs with `npm run prod:logs`; stop with `npm run prod:down`.
+```
 
+6. Logs and commands
+   **stage** 
+      - `npm run stage:logs` to see logs
+      - `npm run stage:down` to stop
+   **prod** 
+      - `npm run prod:logs` to see logs
+      - `npm run prod:down` to stop
 
-
+### Testing
 ### Initial data
 - **dev / stage**: when the API starts and the database has no customers or products, it seeds them automatically. Nothing to run by hand.
 - **prod**: never seeded. The database starts empty.
