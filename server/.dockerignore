@@ -2,7 +2,7 @@ node_modules
 dist
 coverage
 .env*
-!.env.prod.example
+!.env.example
 **/*.spec.ts
 apps/*/test
 libs/database/src/generated
