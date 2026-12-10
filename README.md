@@ -155,3 +155,53 @@ The tests were prioritized to cover crucial business logic while also ensuring f
    - payment expiry - reserved stock is released.
    - sweeps of missed jobs - no order or refund stuck forever.
    - refund and email retries - temporary failures lose nothing.
+
+## ARCHITECTURE
+
+### Components
+| Component          | Responsibility            | Status            |
+|--------------------|---------------------------|-------------------|
+| **Client**         | UI                        |     implemented   |
+| **API**            | HTTP server               |     implemented   |
+| **Worker**         | interval, background jobs |     implemented   |
+| **Notifications**  | confirmation emails       |     implemented   |
+| **PostgreSQL**     | database                  |     implemented   |
+| **Redis + BullMQ** | job queues                |     implemented   |
+| **Payments**       | external services         |      simulated    |
+| **Kubernetes**     | traffic, load balancing   |        needed     |
+| **Sentry**         | monitoring, alerts        |        needed     |
+
+## TECHNICAL DECISIONS AND ASSUMPTIONS
+
+### Key decisions
+- **Architecture** - modular monolith for easy and fast pace development 
+- **Responsibility split** - to make sure certain part can be scaled up pretty easily 
+
+### Technology choices
+| Technology               | Why                                                                                   |
+|--------------------------|---------------------------------------------------------------------------------------|
+| **NestJS**               | dependency injection by default + bunch of ready to use solutions                     |
+| **PostgreSQL + Prisma**  | typed queries, easy preview in studio, compatibility with zod and generated types     |
+| **Redis + BullMQ**       | jobs, queues, cache, etc.                                                             |
+| **Zod + OpenAPI**        | validation and automatic api documentation                                            |
+| **React + Vite**         | fast, simple single-page app                                                          |
+| **TanStack Query**       | caching, polling, refetching, error handling out of the box                           |
+| **Orval**                | generating TanStack Query request hooks                                               |
+| **Zustand**              | simple, object oriented and framework agnostic store                                  |
+| **Tailwind + shadcn/ui** | ready to use accessible components and styles                                         |
+| **Docker Compose**       | one environemnt and fastest, easiest way to spin up db                                |
+
+### Business assumptions
+- Sotck of the product handling
+- Customers have assigned discount coupons _(different policies may be applied to make them global e.g.)_
+- Counting abandoned order _(future marketing campaings?)_
+- No restock on refund
+
+### Known limitations
+- **Reusable coupons** - different policies may be applied.
+- **Payments** - simulated, no real providers.
+- **Refund fails** - after all automatic retrys fail needs manual handling.
+- **No restock on refund** - and no partial refunds.
+- **The client has no automated tests;** the server is covered by unit and e2e tests.
+- **prod starts empty:** it is never seeded, and there's no product or customer management in this module.
+
