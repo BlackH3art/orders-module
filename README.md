@@ -192,9 +192,9 @@ The tests were prioritized to cover crucial business logic while also ensuring f
 | **Docker Compose**       | one environemnt and fastest, easiest way to spin up db                                |
 
 ### Business assumptions
-- Sotck of the product handling
+- Stock of the product handling
 - Customers have assigned discount coupons _(different policies may be applied to make them global e.g.)_
-- Counting abandoned order _(future marketing campaings?)_
+- Counting abandoned order _(future marketing campaigns?)_
 - No restock on refund
 
 ### Known limitations
@@ -202,6 +202,31 @@ The tests were prioritized to cover crucial business logic while also ensuring f
 - **Payments** - simulated, no real providers.
 - **Refund fails** - after all automatic retrys fail needs manual handling.
 - **No restock on refund** - and no partial refunds.
-- **The client has no automated tests;** the server is covered by unit and e2e tests.
-- **prod starts empty:** it is never seeded, and there's no product or customer management in this module.
+- **Client tests** - missing UI tests.
 
+## PRODUCTION READINESS
+
+### How the app scales
+The app is split into parts that each do one job, so each part can be scaled on its own:
+
+| Part | What it does | How to scale it |
+|---|---|---|
+| **Client** | static website | serve it from a CDN; no servers to scale |
+| **API** | answers customer requests | run more copies behind a load balancer; it keeps no data in memory, so any copy can answer any request |
+| **Worker** | expires orders, processes refunds, hands events to the email queue | run more copies; the queue gives each job to one copy only |
+| **Notifications** | sends confirmation emails | run more copies when emails pile up; the queue shares the work |
+| **Postgres** | stores all orders, stock and payments | a bigger managed database, a connection pooler (PgBouncer), read replicas for order lists |
+| **Redis** | holds the job queues | a managed Redis with a standby copy |
+
+It's already safe to run many copies at once:
+- Status changes only apply if the order is still in the expected status.
+- Stock is reserved in a single database operation.
+- Repeated requests and repeated jobs change nothing.
+
+### What's still needed before going live
+- **Real providers:** a payment provider (with its webhooks) and an email service, in place of the simulations.
+- **Login:** customers are now identified by email only, so anyone who knows an email can see its orders.
+- **Security:** HTTPS, secrets in a secrets manager instead of `.env` files, rate limiting.
+- **Hosting:** managed Postgres and Redis with automatic backups, a container platform (e.g. Kubernetes or ECS) that restarts and scales the apps.
+- **Delivery:** a CI/CD pipeline that runs the tests, builds the images and applies database migrations on each release.
+- **Monitoring:** central logs, metrics and alerts, e.g. for jobs that keep failing, emails marked `failed` and refunds stuck in `refund_pending`.
