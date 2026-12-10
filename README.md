@@ -158,18 +158,65 @@ The tests were prioritized to cover crucial business logic while also ensuring f
 
 ## ARCHITECTURE
 
+### Production architecture
+The target architecture should be able to run each service in as many copies as its load needs and scaling it independently, so a spike in orders, background jobs or emails doesn't slow down the rest. It should also keep orders and payments correct through restarts, failures and concurrent requests, with background work running without depending on the customer's browser and failed jobs retried without losing anything.
+
+```mermaid
+flowchart TB
+  user([Customers])
+
+  subgraph k8s[Kubernetes: traffic, load balancing, autoscaling]
+    client[Client<br/>UI]:::impl
+    api[API x N<br/>orders, payments, refunds]:::impl
+    worker[Worker x N<br/>expiry, refunds, outbox]:::impl
+    notif[Notifications x N<br/>confirmation emails]:::impl
+    others[Customers, Products, Auth<br/>services]:::assumed
+  end
+
+  subgraph data[Data]
+    pg[(PostgreSQL)]:::impl
+    redis[(Redis + BullMQ<br/>job queues)]:::impl
+  end
+
+  pay[Payment provider<br/>charges, refunds]:::sim
+  mail[Email provider<br/>delivery]:::sim
+  sentry[Sentry<br/>monitoring, alerts]:::needed
+
+  user --> client
+  client -->|/api| api
+  api -->|customers, products, stock| others
+  api --> pg
+  api -->|jobs| redis
+  redis --> worker
+  redis --> notif
+  worker --> pg
+  worker -->|email jobs| redis
+  notif --> pg
+  api -.->|charge| pay
+  worker -.->|refund| pay
+  notif -.->|send| mail
+  k8s -.-> sentry
+
+  classDef impl fill:#1f6f43,stroke:#2ea043,color:#fff
+  classDef sim fill:#7a5b00,stroke:#d29922,color:#fff
+  classDef assumed fill:#1f4f7a,stroke:#388bfd,color:#fff
+  classDef needed fill:#444,stroke:#888,color:#fff,stroke-dasharray:4 3
+```
+Green: implemented. Yellow: simulated. Blue: assumed to exist. Grey dashed: needed for production.
+
 ### Components
-| Component          | Responsibility            | Status            |
-|--------------------|---------------------------|-------------------|
-| **Client**         | UI                        |     implemented   |
-| **API**            | HTTP server               |     implemented   |
-| **Worker**         | interval, background jobs |     implemented   |
-| **Notifications**  | confirmation emails       |     implemented   |
-| **PostgreSQL**     | database                  |     implemented   |
-| **Redis + BullMQ** | job queues                |     implemented   |
-| **Payments**       | external services         |      simulated    |
-| **Kubernetes**     | traffic, load balancing   |        needed     |
-| **Sentry**         | monitoring, alerts        |        needed     |
+| Component                         | Responsibility                  | Status                    |
+|-----------------------------------|---------------------------------|---------------------------|
+| **Client**                        | UI                              | implemented               |
+| **API**                           | HTTP server                     | implemented               |
+| **Worker**                        | interval, background jobs       | implemented               |
+| **Notifications**                 | confirmation emails             | implemented               |
+| **PostgreSQL**                    | database                        | implemented               |
+| **Redis + BullMQ**                | job queues                      | implemented               |
+| **Payments**                      | external services               | simulated                 |
+| **Customers, Products, Auth**     | existing services               | assumed (seed data today) |
+| **Kubernetes**                    | traffic, load balancing         | needed                    |
+| **Sentry**                        | monitoring, alerts              | needed                    |
 
 ## TECHNICAL DECISIONS AND ASSUMPTIONS
 
