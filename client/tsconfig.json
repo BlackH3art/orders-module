@@ -15,6 +15,7 @@
       "@shadcn": ["./src/components/ui"],
       "@shadcn/*": ["./src/components/ui/*"],
       "@configs/*": ["./src/configs/*"],
+      "@constants/*": ["./src/constants/*"],
       "@components": ["./src/components"],
       "@components/*": ["./src/components/*"],
       "@enums/*": ["./src/ts/enums/*"],

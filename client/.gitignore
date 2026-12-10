@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Orval output (npm run api:generate, runs on npm install)
+src/api/generated

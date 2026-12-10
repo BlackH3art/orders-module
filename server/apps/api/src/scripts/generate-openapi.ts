@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { AppModule } from '../app.module';
 import { API_PREFIX } from '../constants/app.constants';
 import { createOpenApiDocument } from '../settings/openapi.setup';
+import { findDanglingSchemaRefs } from '../utils/openapi.utils';
 
 /**
  * Writes the OpenAPI document to a file (default: openapi.json) for client code generation.
@@ -21,6 +22,11 @@ async function generateOpenApi(): Promise<void> {
   app.setGlobalPrefix(API_PREFIX);
 
   const document = createOpenApiDocument(app);
+  const dangling = findDanglingSchemaRefs(document);
+
+  if (dangling.length > 0) {
+    throw new Error(`Unresolved schema refs: ${dangling.join(', ')}`);
+  }
 
   writeFileSync(output, `${JSON.stringify(document, null, 2)}\n`);
   await app.close();
